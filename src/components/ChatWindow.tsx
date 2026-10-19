@@ -1,0 +1,513 @@
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, FileText, Download, ArrowDown, Check, CheckCheck } from 'lucide-react'
+import type { ConversationWithDetails, Message, MessageReaction, Profile } from '../types'
+import { useAuth } from '../context/AuthContext'
+import { useTypingIndicator } from '../hooks/useRealtime'
+import { cn, formatTime, formatFullTime, formatLastSeen } from '../lib/utils'
+import { supabase } from '../lib/supabase'
+import Avatar from './Avatar'
+import MessageBubble from './MessageBubble'
+import EmojiPicker from './EmojiPicker'
+import ImageViewer from './ImageViewer'
+import CallScreen from './CallScreen'
+
+interface Props {
+  conversation: ConversationWithDetails
+  messages: Message[]
+  reactions: MessageReaction[]
+  members: Profile[]
+  currentUserId: string
+  onSendMessage: (content: string, type?: 'text' | 'image' | 'file', fileUrl?: string, fileName?: string, replyTo?: string | null) => void
+  onEditMessage: (msgId: string, newContent: string) => void
+  onDeleteMessage: (msgId: string) => void
+  onToggleReaction: (msgId: string, emoji: string) => void
+  onBack: () => void
+  loading: boolean
+  isOnline: (userId: string) => boolean
+  sendMessageError?: string | null
+  onDismissSendError?: () => void
+  readStates?: Map<string, string>
+}
+
+function formatDateLabel(iso: string): string {
+  const date = new Date(iso)
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  if (date.toDateString() === today.toDateString()) return 'Today'
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
+}
+
+export default function ChatWindow({
+  conversation,
+  messages,
+  reactions,
+  members,
+  currentUserId,
+  onSendMessage,
+  onEditMessage,
+  onDeleteMessage,
+  onToggleReaction,
+  onBack,
+  loading,
+  isOnline,
+  sendMessageError,
+  onDismissSendError,
+  readStates,
+}: Props) {
+  const { profile } = useAuth()
+  const { typingUsers, sendTyping } = useTypingIndicator(conversation.id)
+  const [input, setInput] = useState('')
+  const [showEmoji, setShowEmoji] = useState(false)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null)
+  const [viewerImage, setViewerImage] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [showScrollBtn, setShowScrollBtn] = useState(false)
+  const [showCallModal, setShowCallModal] = useState<null | 'voice' | 'video'>(null)
+  const [activeCall, setActiveCall] = useState<null | 'voice' | 'video'>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const messagesContainerRef = useRef<HTMLDivElement>(null)
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isAtBottomRef = useRef(true)
+
+  const otherMembers = members.filter(m => m.id !== currentUserId)
+  const displayName = conversation.title || otherMembers.map(m => m.display_name).join(', ') || 'Unknown'
+  const avatarProfile = otherMembers[0] || members[0]
+  const anyOnline = otherMembers.some(m => isOnline(m.id))
+
+  const typingProfiles = otherMembers.filter(m => typingUsers.has(m.id))
+
+  // Read receipt: a message is read when all other members' last_read_at is after the message
+  function isMessageRead(msg: Message): boolean {
+    if (!readStates || otherMembers.length === 0) return false
+    const msgTime = new Date(msg.created_at).getTime()
+    return otherMembers.every(m => {
+      const lr = readStates.get(conversation.id + '::' + m.id) || readStates.get(m.id)
+      return lr && new Date(lr).getTime() >= msgTime
+    })
+  }
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = messagesContainerRef.current
+    if (el) el.scrollTop = el.scrollHeight
+    else messagesEndRef.current?.scrollIntoView({ behavior })
+  }, [])
+
+  // When the conversation changes, reset state and force-jump to bottom once messages render
+  useEffect(() => {
+    isAtBottomRef.current = true
+    setShowScrollBtn(false)
+  }, [conversation.id])
+
+  // Jump to bottom as soon as messages arrive for this conversation
+  useEffect(() => {
+    if (loading || messages.length === 0) return
+    isAtBottomRef.current = true
+    // Run after paint so layout is complete
+    const raf1 = requestAnimationFrame(() => scrollToBottom('auto'))
+    const raf2 = requestAnimationFrame(() => scrollToBottom('auto'))
+    const t = setTimeout(() => scrollToBottom('auto'), 50)
+    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); clearTimeout(t) }
+  }, [conversation.id, loading, messages.length, scrollToBottom])
+
+  // Auto-scroll on new messages only when already near bottom
+  useEffect(() => {
+    if (isAtBottomRef.current && messages.length > 0 && !loading) {
+      const raf = requestAnimationFrame(() => scrollToBottom('smooth'))
+      return () => cancelAnimationFrame(raf)
+    }
+  }, [messages, loading, scrollToBottom])
+
+  function handleScroll() {
+    const el = messagesContainerRef.current
+    if (!el) return
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    const atBottom = distance < 80
+    isAtBottomRef.current = atBottom
+    setShowScrollBtn(!atBottom)
+  }
+
+  // Cancel typing when switching conversations
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+    }
+  }, [conversation.id])
+
+  function handleInput(e: React.ChangeEvent<HTMLInputElement>) {
+    setInput(e.target.value)
+    if (editingMessage) return
+    sendTyping(true)
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+    typingTimeoutRef.current = setTimeout(() => sendTyping(false), 2000)
+  }
+
+  async function handleSend() {
+    if (editingMessage) {
+      if (input.trim()) {
+ onEditMessage(editingMessage.id, input.trim())
+        setEditingMessage(null)
+      }
+      setInput('')
+      return
+    }
+
+    if (!input.trim()) return
+    onSendMessage(input.trim(), 'text', undefined, undefined, replyTo?.id || null)
+    setInput('')
+    setReplyTo(null)
+    sendTyping(false)
+    isAtBottomRef.current = true
+    requestAnimationFrame(() => scrollToBottom('smooth'))
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSend()
+    }
+    if (e.key === 'Escape') {
+      setEditingMessage(null)
+      setReplyTo(null)
+      setInput('')
+    }
+  }
+
+  function handleReply(msg: Message) {
+    setReplyTo(msg)
+    setEditingMessage(null)
+  }
+
+  function handleEdit(msg: Message) {
+    setEditingMessage(msg)
+    setInput(msg.content || '')
+    setReplyTo(null)
+  }
+
+  async function handleFileUpload(file: File, isImage: boolean) {
+    if (!profile) return
+    setUploading(true)
+    const ext = file.name.split('.').pop()
+    const fileName = `${profile.id}/${Date.now()}.${ext}`
+    const { error: uploadError } = await supabase.storage
+      .from('chat-media')
+      .upload(fileName, file)
+
+    if (uploadError) {
+      console.error('Upload error:', uploadError)
+      setUploading(false)
+      return
+    }
+
+    const { data: { publicUrl } } = supabase.storage
+      .from('chat-media')
+      .getPublicUrl(fileName)
+
+    onSendMessage(
+      isImage ? '' : file.name,
+      isImage ? 'image' : 'file',
+      publicUrl,
+      file.name,
+      replyTo?.id || null,
+    )
+    setReplyTo(null)
+    setUploading(false)
+  }
+
+  function onFileInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (file) handleFileUpload(file, false)
+    e.target.value = ''
+  }
+
+  function onImageInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (file) handleFileUpload(file, true)
+    e.target.value = ''
+  }
+
+  function handleEmojiSelect(emoji: string) {
+    setInput(prev => prev + emoji)
+    setShowEmoji(false)
+  }
+
+  const replyToMessage = useMemo(() => {
+    if (!replyTo) return null
+    return messages.find(m => m.id === replyTo.id) || null
+  }, [replyTo, messages])
+
+  return (
+    <div className="flex flex-col h-full bg-gray-50 dark:bg-gray-950">
+      {/* Header */}
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-800 glass shrink-0">
+        <button
+          onClick={onBack}
+          className="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+          title="Back to conversations"
+          aria-label="Back to conversations"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+        {avatarProfile && (
+          <Avatar profile={avatarProfile} online={anyOnline} />
+        )}
+        <div className="flex-1 min-w-0">
+          <h2 className="font-semibold text-sm text-gray-900 dark:text-white truncate">{displayName}</h2>
+          {typingProfiles.length > 0 ? (
+            <p className="text-xs text-primary-600 dark:text-primary-400 flex items-center gap-1">
+              typing
+              <span className="flex gap-0.5">
+                <span className="typing-dot w-1 h-1 rounded-full bg-current" />
+                <span className="typing-dot w-1 h-1 rounded-full bg-current" />
+                <span className="typing-dot w-1 h-1 rounded-full bg-current" />
+              </span>
+            </p>
+          ) : (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {anyOnline ? (
+                <span className="text-success-600 dark:text-success-400">online</span>
+              ) : avatarProfile ? (
+                `last seen ${formatLastSeen(avatarProfile.last_seen)}`
+              ) : (
+                `${members.length} members`
+              )}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setShowCallModal('voice')}
+            className="p-2 rounded-lg text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            title="Voice call"
+          >
+            <Phone className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => setShowCallModal('video')}
+            className="p-2 rounded-lg text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            title="Video call"
+          >
+            <Video className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto scrollbar-thin px-4 py-4 relative">
+        {loading ? (
+          <div className="flex items-center justify-center h-full">
+            <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-full text-center">
+            <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-3">
+              <Send className="w-8 h-8 text-gray-400" />
+            </div>
+            <p className="text-sm text-gray-500 dark:text-gray-400">No messages yet. Say hello!</p>
+          </div>
+        ) : (
+          <div className="space-y-1 max-w-3xl mx-auto">
+            {messages.map((msg, idx) => {
+              const prevMsg = messages[idx - 1]
+              const showAvatar = !prevMsg || prevMsg.sender_id !== msg.sender_id ||
+                (new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime() > 60000)
+              const msgReactions = reactions.filter(r => r.message_id === msg.id)
+              const sender = members.find(m => m.id === msg.sender_id)
+              const replyMsg = msg.reply_to ? messages.find(m => m.id === msg.reply_to) : null
+              const showDateDivider = !prevMsg || new Date(prevMsg.created_at).toDateString() !== new Date(msg.created_at).toDateString()
+              const dateLabel = formatDateLabel(msg.created_at)
+
+              return (
+                <div key={msg.id}>
+                  {showDateDivider && (
+                    <div className="flex items-center justify-center my-3">
+                      <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-full px-3 py-1">
+                        {dateLabel}
+                      </span>
+                    </div>
+                  )}
+                  <MessageBubble
+                    message={msg}
+                    sender={sender}
+                    isOwn={msg.sender_id === currentUserId}
+                    showAvatar={showAvatar}
+                    reactions={msgReactions}
+                    replyTo={replyMsg}
+                    isRead={isMessageRead(msg)}
+                    onReply={() => handleReply(msg)}
+                    onEdit={() => handleEdit(msg)}
+                    onDelete={() => onDeleteMessage(msg.id)}
+                    onToggleReaction={(emoji) => onToggleReaction(msg.id, emoji)}
+                    onImageClick={(url) => setViewerImage(url)}
+                  />
+                </div>
+              )
+            })}
+            <div ref={messagesEndRef} />
+          </div>
+        )}
+      </div>
+
+      {/* Scroll to bottom button */}
+      {showScrollBtn && (
+        <button
+          onClick={() => { isAtBottomRef.current = true; scrollToBottom('smooth'); setShowScrollBtn(false) }}
+          className="absolute right-6 bottom-24 z-30 w-10 h-10 rounded-full bg-white dark:bg-gray-800 shadow-lg border border-gray-200 dark:border-gray-700 flex items-center justify-center text-primary-600 dark:text-primary-400 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all animate-slide-up"
+          title="Scroll to latest"
+          aria-label="Scroll to latest messages"
+        >
+          <ArrowDown className="w-5 h-5" />
+        </button>
+      )}
+
+      {/* Reply / Edit banner */}
+      {(replyToMessage || editingMessage) && (
+        <div className="px-4 py-2 border-t border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-900 flex items-center gap-2 animate-slide-up">
+          <div className="w-1 h-8 bg-primary-500 rounded-full shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-medium text-primary-600 dark:text-primary-400">
+              {editingMessage ? 'Editing message' : 'Replying to'}
+            </p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+              {editingMessage?.content || replyToMessage?.content || (replyToMessage?.type === 'image' ? 'Photo' : 'File')}
+            </p>
+          </div>
+          <button
+            onClick={() => { setReplyTo(null); setEditingMessage(null); setInput('') }}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Send error banner */}
+      {sendMessageError && (
+        <div className="px-4 py-2 bg-error-50 dark:bg-error-500/10 border-t border-error-200 dark:border-error-500/20 flex items-center gap-2 animate-slide-up">
+          <p className="flex-1 text-xs text-error-600 dark:text-error-400">{sendMessageError}</p>
+          <button
+            onClick={() => onDismissSendError?.()}
+            className="p-1 rounded text-error-400 hover:text-error-600 dark:hover:text-error-300"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Input */}
+      <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-800 glass shrink-0 relative">
+        {showEmoji && (
+          <div className="absolute bottom-full left-4 mb-2 z-50">
+            <EmojiPicker onSelect={handleEmojiSelect} onClose={() => setShowEmoji(false)} />
+          </div>
+        )}
+        <div className="flex items-end gap-2 max-w-3xl mx-auto">
+          <input
+            ref={fileInputRef}
+            type="file"
+            onChange={onFileInputChange}
+            className="hidden"
+          />
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            onChange={onImageInputChange}
+            className="hidden"
+          />
+          <button
+            onClick={() => imageInputRef.current?.click()}
+            disabled={uploading}
+            className="p-2.5 rounded-xl text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+            title="Send image"
+          >
+            <ImageIcon className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="p-2.5 rounded-xl text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+            title="Send file"
+          >
+            <Paperclip className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => setShowEmoji(!showEmoji)}
+            className="p-2.5 rounded-xl text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            title="Emoji"
+          >
+            <Smile className="w-5 h-5" />
+          </button>
+          <div className="flex-1 relative">
+            <input
+              type="text"
+              value={input}
+              onChange={handleInput}
+              onKeyDown={handleKeyDown}
+              placeholder={uploading ? 'Uploading...' : 'Write something...'}
+              disabled={uploading}
+              className="w-full bg-gray-100 dark:bg-gray-800 rounded-xl px-4 py-2.5 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all disabled:opacity-50"
+            />
+          </div>
+          <button
+            onClick={handleSend}
+            disabled={!input.trim() || uploading}
+            className="p-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Send className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {viewerImage && (
+        <ImageViewer url={viewerImage} onClose={() => setViewerImage(null)} />
+      )}
+
+      {showCallModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setShowCallModal(null)}>
+          <div
+            className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-16 h-16 rounded-2xl bg-primary-500/10 flex items-center justify-center mx-auto mb-4">
+              {showCallModal === 'video' ? <Video className="w-8 h-8 text-primary-600 dark:text-primary-400" /> : <Phone className="w-8 h-8 text-primary-600 dark:text-primary-400" />}
+            </div>
+            <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-1">
+              Start {showCallModal === 'video' ? 'video' : 'voice'} call
+            </h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">
+              {showCallModal === 'video' ? 'Start a video call with ' : 'Start a voice call with '}{displayName}? Your browser will ask for {showCallModal === 'video' ? 'camera and microphone' : 'microphone'} access.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowCallModal(null)}
+                className="flex-1 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium rounded-xl px-4 py-2.5 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => { setActiveCall(showCallModal); setShowCallModal(null) }}
+                className="flex-1 bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl px-4 py-2.5 transition-colors"
+              >
+                Call
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeCall && (
+        <CallScreen
+          mode={activeCall}
+          displayName={displayName}
+          avatarProfile={avatarProfile}
+          onEnd={() => setActiveCall(null)}
+        />
+      )}
+    </div>
+  )
+}
