@@ -30,6 +30,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [readStates, setReadStates] = useState<Map<string, string>>(new Map())
+  const [memberReadStates, setMemberReadStates] = useState<Map<string, string>>(new Map())
   const profilesCache = useRef<Map<string, Profile>>(new Map())
 
   // Load conversations
@@ -178,6 +179,19 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
       setMembers(conv.members)
     }
 
+    // Load all members' read states for this conversation (keyed by user_id)
+    ;(async () => {
+      const { data: allReadStates } = await supabase
+        .from('conversation_read_state')
+        .select('*')
+        .eq('conversation_id', selectedId)
+      const memberReadMap = new Map<string, string>()
+      ;(allReadStates as ConversationReadState[] || []).forEach(r => {
+        memberReadMap.set(r.user_id, r.last_read_at)
+      })
+      setMemberReadStates(memberReadMap)
+    })()
+
     // Realtime subscription for messages
     const channel = supabase
       .channel(`messages-${selectedId}`)
@@ -215,6 +229,8 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
         { event: '*', schema: 'public', table: 'conversation_read_state' },
         (payload) => {
           const rs = payload.new as ConversationReadState
+          if (rs.conversation_id !== selectedId) return
+          setMemberReadStates(prev => { const m = new Map(prev); m.set(rs.user_id, rs.last_read_at); return m })
           if (rs.user_id === profile?.id) {
             setReadStates(prev => { const m = new Map(prev); m.set(rs.conversation_id, rs.last_read_at); return m })
           }
@@ -453,6 +469,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
             sendMessageError={sendMessageError}
             onDismissSendError={() => setSendMessageError(null)}
             readStates={readStates}
+            memberReadStates={memberReadStates}
           />
         </div>
       ) : (

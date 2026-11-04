@@ -34,6 +34,7 @@ export default {
         'slide-in-right': 'slideInRight 0.3s ease-out',
         'pulse-dot': 'pulseDot 1.5s ease-in-out infinite',
         'typing': 'typing 1.4s infinite ease-in-out',
+        'scale-in': 'scaleIn 0.2s ease-out',
       },
       keyframes: {
         fadeIn: { '0%': { opacity: '0' }, '100%': { opacity: '1' } },
@@ -41,6 +42,7 @@ export default {
         slideInRight: { '0%': { opacity: '0', transform: 'translateX(20px)' }, '100%': { opacity: '1', transform: 'translateX(0)' } },
         pulseDot: { '0%, 100%': { opacity: '1' }, '50%': { opacity: '0.4' } },
         typing: { '0%, 60%, 100%': { transform: 'translateY(0)', opacity: '0.4' }, '30%': { transform: 'translateY(-4px)', opacity: '1' } },
+        scaleIn: { '0%': { opacity: '0', transform: 'scale(0.95)' }, '100%': { opacity: '1', transform: 'scale(1)' } },
       },
     },
   },

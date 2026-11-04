@@ -27,6 +27,7 @@ interface Props {
   sendMessageError?: string | null
   onDismissSendError?: () => void
   readStates?: Map<string, string>
+  memberReadStates?: Map<string, string>
 }
 
 function formatDateLabel(iso: string): string {
@@ -55,6 +56,7 @@ export default function ChatWindow({
   sendMessageError,
   onDismissSendError,
   readStates,
+  memberReadStates,
 }: Props) {
   const { profile } = useAuth()
   const { typingUsers, sendTyping } = useTypingIndicator(conversation.id)
@@ -83,10 +85,10 @@ export default function ChatWindow({
 
   // Read receipt: a message is read when all other members' last_read_at is after the message
   function isMessageRead(msg: Message): boolean {
-    if (!readStates || otherMembers.length === 0) return false
+    if (!memberReadStates || otherMembers.length === 0) return false
     const msgTime = new Date(msg.created_at).getTime()
     return otherMembers.every(m => {
-      const lr = readStates.get(conversation.id + '::' + m.id) || readStates.get(m.id)
+      const lr = memberReadStates.get(m.id)
       return lr && new Date(lr).getTime() >= msgTime
     })
   }
