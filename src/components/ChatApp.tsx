@@ -23,7 +23,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [reactions, setReactions] = useState<MessageReaction[]>([])
-  const [members, setMembers] = useState<Profile[]>([])
+  const userId = profile?.id
   const [showNewConv, setShowNewConv] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -155,29 +155,24 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
 
   // Mark conversation as read when selected
   const markAsRead = useCallback(async (convId: string) => {
-    if (!profile) return
+    if (!userId) return
     const now = new Date().toISOString()
     setReadStates(prev => { const m = new Map(prev); m.set(convId, now); return m })
     await supabase
       .from('conversation_read_state')
-      .upsert({ conversation_id: convId, user_id: profile.id, last_read_at: now }, { onConflict: 'conversation_id,user_id' })
-  }, [profile])
+      .upsert({ conversation_id: convId, user_id: userId, last_read_at: now }, { onConflict: 'conversation_id,user_id' })
+  }, [userId])
 
   useEffect(() => {
     if (!selectedId) {
       setMessages([])
       setReactions([])
+      setMemberReadStates(new Map())
       return
     }
 
     loadMessages(selectedId)
     markAsRead(selectedId)
-
-    // Load members for this conversation
-    const conv = conversations.find(c => c.id === selectedId)
-    if (conv?.members) {
-      setMembers(conv.members)
-    }
 
     // Load all members' read states for this conversation (keyed by user_id)
     ;(async () => {
@@ -192,7 +187,11 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
       setMemberReadStates(memberReadMap)
     })()
 
-    // Realtime subscription for messages
+  }, [selectedId, loadMessages, markAsRead])
+
+  useEffect(() => {
+    if (!selectedId) return
+
     const channel = supabase
       .channel(`messages-${selectedId}`)
       .on('postgres_changes',
@@ -241,32 +240,40 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [selectedId, conversations, loadMessages, markAsRead, profile?.id])
+  }, [selectedId, userId])
 
   const selectedConv = conversations.find(c => c.id === selectedId) || null
+  const members = selectedConv?.members ?? []
 
   const [sendMessageError, setSendMessageError] = useState<string | null>(null)
   const handleSendMessage = useCallback(async (content: string, type?: 'text' | 'image' | 'file', fileUrl?: string, fileName?: string, replyTo?: string | null) => {
-    if (!selectedId || !profile) return
+    if (!selectedId || !userId) return
     setSendMessageError(null)
-    const { data: message, error } = await supabase.from('messages').insert({
+    const payload = {
       conversation_id: selectedId,
-      sender_id: profile.id,
-      content: type === 'text' ? content : null,
+      sender_id: userId,
+      content: type === 'text' || !type ? content : null,
       type: type || 'text',
       file_url: fileUrl || null,
       file_name: fileName || null,
       reply_to: replyTo || null,
-    }).select().single()
+    }
+    const tempId = `temp-${crypto.randomUUID()}`
+    setMessages(prev => [...prev, { ...payload, id: tempId, edited_at: null, deleted_at: null, created_at: new Date().toISOString() }])
+
+    const { data: message, error } = await supabase.from('messages').insert(payload).select().single()
     if (error || !message) {
       console.error('Error sending message:', error)
+      setMessages(prev => prev.filter(item => item.id !== tempId))
       setSendMessageError('Could not send your message. Please try again.')
       return
     }
-    setMessages(prev => prev.some(item => item.id === message.id) ? prev : [...prev, message as Message])
-    // Mark as read since we just sent
-    if (selectedId) markAsRead(selectedId)
-  }, [selectedId, profile, selectedId, markAsRead])
+    setMessages(prev => {
+      const withoutTemp = prev.filter(item => item.id !== tempId)
+      return withoutTemp.some(item => item.id === message.id) ? withoutTemp : [...withoutTemp, message as Message]
+    })
+    markAsRead(selectedId)
+  }, [selectedId, userId, markAsRead])
 
   const handleEditMessage = useCallback(async (msgId: string, newContent: string) => {
     const editedAt = new Date().toISOString()

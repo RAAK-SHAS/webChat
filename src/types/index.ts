@@ -52,6 +52,24 @@ export interface MessageReaction {
   created_at: string
 }
 
+export type CallMode = 'voice' | 'video'
+
+export type CallStatus = 'ringing' | 'accepted' | 'rejected' | 'ended' | 'missed'
+
+export interface CallRecord {
+  id: string
+  conversation_id: string
+  caller_id: string
+  callee_id: string
+  mode: CallMode
+  status: CallStatus
+  offer: RTCSessionDescriptionInit
+  answer: RTCSessionDescriptionInit | null
+  created_at: string
+  answered_at: string | null
+  ended_at: string | null
+}
+
 export interface ConversationWithDetails extends Conversation {
   members?: Profile[]
   last_message?: Message | null
