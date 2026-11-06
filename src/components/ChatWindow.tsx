@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, FileText, Download, ArrowDown, Check, CheckCheck } from 'lucide-react'
-import type { CallMode, ConversationWithDetails, Message, MessageReaction, Profile } from '../types'
+import type { CallMode, ConversationWithDetails, DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { useAuth } from '../context/AuthContext'
 import { useTypingIndicator } from '../hooks/useRealtime'
 import { cn, formatTime, formatFullTime, formatLastSeen } from '../lib/utils'
@@ -27,6 +27,7 @@ interface Props {
   onDismissSendError?: () => void
   readStates?: Map<string, string>
   memberReadStates?: Map<string, string>
+  memberDeliveredStates?: Map<string, string>
   onStartCall: (mode: CallMode) => void
 }
 
@@ -57,6 +58,7 @@ export default function ChatWindow({
   onDismissSendError,
   readStates,
   memberReadStates,
+  memberDeliveredStates,
   onStartCall,
 }: Props) {
   const { profile } = useAuth()
@@ -91,6 +93,22 @@ export default function ChatWindow({
       const lr = memberReadStates.get(m.id)
       return lr && new Date(lr).getTime() >= msgTime
     })
+  }
+
+  function isMessageDelivered(msg: Message): boolean {
+    if (!memberDeliveredStates || otherMembers.length === 0) return false
+    const msgTime = new Date(msg.created_at).getTime()
+    return otherMembers.every(m => {
+      const ld = memberDeliveredStates.get(m.id)
+      return !!ld && new Date(ld).getTime() >= msgTime
+    })
+  }
+
+  function getDeliveryStatus(msg: Message): DeliveryStatus {
+    if (msg.id.startsWith('temp-')) return 'sending'
+    if (isMessageRead(msg)) return 'read'
+    if (isMessageDelivered(msg)) return 'delivered'
+    return 'sent'
   }
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -339,7 +357,7 @@ export default function ChatWindow({
                     showAvatar={showAvatar}
                     reactions={msgReactions}
                     replyTo={replyMsg}
-                    isRead={isMessageRead(msg)}
+                    deliveryStatus={getDeliveryStatus(msg)}
                     onReply={() => handleReply(msg)}
                     onEdit={() => handleEdit(msg)}
                     onDelete={() => onDeleteMessage(msg.id)}

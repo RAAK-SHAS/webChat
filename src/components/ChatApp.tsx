@@ -10,6 +10,7 @@ import ChatWindow from './ChatWindow'
 import NewConversationModal from './NewConversationModal'
 import ProfileModal from './ProfileModal'
 import { useOnlineStatus } from '../hooks/useRealtime'
+import { markConversationsDelivered } from '../lib/receipts'
 import { useCalls } from '../hooks/useCalls'
 import CallScreen from './CallScreen'
 import IncomingCallModal from './IncomingCallModal'
@@ -34,7 +35,9 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const [createError, setCreateError] = useState<string | null>(null)
   const [readStates, setReadStates] = useState<Map<string, string>>(new Map())
   const [memberReadStates, setMemberReadStates] = useState<Map<string, string>>(new Map())
+  const [memberDeliveredStates, setMemberDeliveredStates] = useState<Map<string, string>>(new Map())
   const profilesCache = useRef<Map<string, Profile>>(new Map())
+  const deliveryCatchUpRef = useRef<string | null>(null)
 
   // Load conversations
   const loadConversations = useCallback(async () => {
@@ -111,6 +114,11 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
       readMap.set(r.conversation_id, r.last_read_at)
     })
     setReadStates(readMap)
+
+    if (deliveryCatchUpRef.current !== profile.id) {
+      deliveryCatchUpRef.current = profile.id
+      void markConversationsDelivered(convIds, profile.id)
+    }
   }, [profile])
 
   useEffect(() => {
@@ -128,7 +136,13 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
       )
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'messages' },
-        () => { loadConversations() }
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const message = payload.new as Message
+            if (message.sender_id !== profile.id) void markConversationsDelivered([message.conversation_id], profile.id)
+          }
+          loadConversations()
+        }
       )
       .subscribe()
 
@@ -171,6 +185,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
       setMessages([])
       setReactions([])
       setMemberReadStates(new Map())
+      setMemberDeliveredStates(new Map())
       return
     }
 
@@ -184,10 +199,13 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
         .select('*')
         .eq('conversation_id', selectedId)
       const memberReadMap = new Map<string, string>()
+      const memberDeliveredMap = new Map<string, string>()
       ;(allReadStates as ConversationReadState[] || []).forEach(r => {
         memberReadMap.set(r.user_id, r.last_read_at)
+        if (r.last_delivered_at) memberDeliveredMap.set(r.user_id, r.last_delivered_at)
       })
       setMemberReadStates(memberReadMap)
+      setMemberDeliveredStates(memberDeliveredMap)
     })()
 
   }, [selectedId, loadMessages, markAsRead])
@@ -233,6 +251,10 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
           const rs = payload.new as ConversationReadState
           if (rs.conversation_id !== selectedId) return
           setMemberReadStates(prev => { const m = new Map(prev); m.set(rs.user_id, rs.last_read_at); return m })
+          if (rs.last_delivered_at) {
+            const delivered = rs.last_delivered_at
+            setMemberDeliveredStates(prev => { const m = new Map(prev); m.set(rs.user_id, delivered); return m })
+          }
           if (rs.user_id === profile?.id) {
             setReadStates(prev => { const m = new Map(prev); m.set(rs.conversation_id, rs.last_read_at); return m })
           }
@@ -487,6 +509,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
             onDismissSendError={() => setSendMessageError(null)}
             readStates={readStates}
             memberReadStates={memberReadStates}
+            memberDeliveredStates={memberDeliveredStates}
             onStartCall={handleStartCall}
           />
         </div>

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
-import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck } from 'lucide-react'
-import type { Message, MessageReaction, Profile } from '../types'
+import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck, Clock } from 'lucide-react'
+import type { DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { cn, formatTime, formatFullTime } from '../lib/utils'
 import Avatar from './Avatar'
 import EmojiPicker from './EmojiPicker'
@@ -12,7 +12,7 @@ interface Props {
   showAvatar: boolean
   reactions: MessageReaction[]
   replyTo?: Message | null
-  isRead?: boolean
+  deliveryStatus?: DeliveryStatus
   onReply: () => void
   onEdit: () => void
   onDelete: () => void
@@ -22,6 +22,13 @@ interface Props {
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉']
 
+const DELIVERY_LABEL: Record<DeliveryStatus, string> = {
+  sending: 'Sending',
+  sent: 'Sent',
+  delivered: 'Delivered',
+  read: 'Read',
+}
+
 export default function MessageBubble({
   message,
   sender,
@@ -29,7 +36,7 @@ export default function MessageBubble({
   showAvatar,
   reactions,
   replyTo,
-  isRead,
+  deliveryStatus,
   onReply,
   onEdit,
   onDelete,
@@ -237,11 +244,16 @@ export default function MessageBubble({
           <span className={cn('text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 block', isOwn ? 'text-right' : 'text-left')} title={formatFullTime(message.created_at)}>
             {formatTime(message.created_at)}
             {message.edited_at && ' · edited'}
-            {isOwn && message.type === 'text' && (
-              <span className="inline-flex ml-1 align-middle">
-                {isRead
-                  ? <CheckCheck className="w-3.5 h-3.5 text-primary-500" />
-                  : <Check className="w-3.5 h-3.5 text-gray-400" />}
+            {isOwn && deliveryStatus && (
+              <span
+                className="inline-flex ml-1 align-middle"
+                title={DELIVERY_LABEL[deliveryStatus]}
+                aria-label={DELIVERY_LABEL[deliveryStatus]}
+              >
+                {deliveryStatus === 'sending' && <Clock className="w-3 h-3 text-gray-400" />}
+                {deliveryStatus === 'sent' && <Check className="w-3.5 h-3.5 text-gray-400" />}
+                {deliveryStatus === 'delivered' && <CheckCheck className="w-3.5 h-3.5 text-gray-400" />}
+                {deliveryStatus === 'read' && <CheckCheck className="w-3.5 h-3.5 text-primary-500" />}
               </span>
             )}
           </span>

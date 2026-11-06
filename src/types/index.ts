@@ -28,6 +28,7 @@ export interface ConversationReadState {
   conversation_id: string
   user_id: string
   last_read_at: string
+  last_delivered_at: string | null
 }
 
 export interface Message {
@@ -53,6 +54,8 @@ export interface MessageReaction {
 }
 
 export type CallMode = 'voice' | 'video'
+
+export type DeliveryStatus = 'sending' | 'sent' | 'delivered' | 'read'
 
 export type CallStatus = 'ringing' | 'accepted' | 'rejected' | 'ended' | 'missed'
 
