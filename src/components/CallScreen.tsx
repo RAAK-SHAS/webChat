@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { PhoneOff, Mic, MicOff, Video, VideoOff, Video as VideoIcon } from 'lucide-react'
+import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react'
 import Avatar from './Avatar'
 import type { CallMode, Profile } from '../types'
 import type { CallState } from '../hooks/useCalls'
@@ -87,7 +87,7 @@ export default function CallScreen({ mode, state, displayName, avatarProfile, lo
               <Avatar profile={avatarProfile} size="xl" />
             ) : (
               <div className="w-24 h-24 rounded-full bg-gray-700 flex items-center justify-center">
-                <VideoIcon className="w-10 h-10 text-white/60" />
+                <Video className="w-10 h-10 text-white/60" />
               </div>
             )}
             <h2 className="mt-4 text-white text-lg font-semibold">{displayName}</h2>

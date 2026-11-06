@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, FileText, Download, ArrowDown, Check, CheckCheck } from 'lucide-react'
-import type { ConversationWithDetails, Message, MessageReaction, Profile } from '../types'
+import type { CallMode, ConversationWithDetails, Message, MessageReaction, Profile } from '../types'
 import { useAuth } from '../context/AuthContext'
 import { useTypingIndicator } from '../hooks/useRealtime'
 import { cn, formatTime, formatFullTime, formatLastSeen } from '../lib/utils'
@@ -9,7 +9,6 @@ import Avatar from './Avatar'
 import MessageBubble from './MessageBubble'
 import EmojiPicker from './EmojiPicker'
 import ImageViewer from './ImageViewer'
-import CallScreen from './CallScreen'
 
 interface Props {
   conversation: ConversationWithDetails
@@ -28,6 +27,7 @@ interface Props {
   onDismissSendError?: () => void
   readStates?: Map<string, string>
   memberReadStates?: Map<string, string>
+  onStartCall: (mode: CallMode) => void
 }
 
 function formatDateLabel(iso: string): string {
@@ -57,6 +57,7 @@ export default function ChatWindow({
   onDismissSendError,
   readStates,
   memberReadStates,
+  onStartCall,
 }: Props) {
   const { profile } = useAuth()
   const { typingUsers, sendTyping } = useTypingIndicator(conversation.id)
@@ -68,7 +69,6 @@ export default function ChatWindow({
   const [uploading, setUploading] = useState(false)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [showCallModal, setShowCallModal] = useState<null | 'voice' | 'video'>(null)
-  const [activeCall, setActiveCall] = useState<null | 'voice' | 'video'>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -492,7 +492,7 @@ export default function ChatWindow({
                 Cancel
               </button>
               <button
-                onClick={() => { setActiveCall(showCallModal); setShowCallModal(null) }}
+                onClick={() => { onStartCall(showCallModal); setShowCallModal(null) }}
                 className="flex-1 bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl px-4 py-2.5 transition-colors"
               >
                 Call
@@ -502,14 +502,6 @@ export default function ChatWindow({
         </div>
       )}
 
-      {activeCall && (
-        <CallScreen
-          mode={activeCall}
-          displayName={displayName}
-          avatarProfile={avatarProfile}
-          onEnd={() => setActiveCall(null)}
-        />
-      )}
     </div>
   )
 }

@@ -3,13 +3,16 @@ import { Menu, Moon, Sun, LogOut, MessageSquare } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import type { Theme } from '../context/ThemeContext'
-import type { ConversationWithDetails, Profile, Message, MessageReaction, ConversationReadState } from '../types'
+import type { CallMode, ConversationWithDetails, Profile, Message, MessageReaction, ConversationReadState } from '../types'
 import { supabase } from '../lib/supabase'
 import ConversationList from './ConversationList'
 import ChatWindow from './ChatWindow'
 import NewConversationModal from './NewConversationModal'
 import ProfileModal from './ProfileModal'
 import { useOnlineStatus } from '../hooks/useRealtime'
+import { useCalls } from '../hooks/useCalls'
+import CallScreen from './CallScreen'
+import IncomingCallModal from './IncomingCallModal'
 
 interface Props {
   theme: Theme
@@ -245,6 +248,13 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const selectedConv = conversations.find(c => c.id === selectedId) || null
   const members = selectedConv?.members ?? []
 
+  const { call, startCall, acceptCall, rejectCall, endCall } = useCalls(userId)
+  const handleStartCall = useCallback((mode: CallMode) => {
+    const peer = members.find(m => m.id !== userId)
+    if (!selectedId || !peer) return
+    void startCall(selectedId, peer, mode)
+  }, [members, selectedId, userId, startCall])
+
   const [sendMessageError, setSendMessageError] = useState<string | null>(null)
   const handleSendMessage = useCallback(async (content: string, type?: 'text' | 'image' | 'file', fileUrl?: string, fileName?: string, replyTo?: string | null) => {
     if (!selectedId || !userId) return
@@ -477,6 +487,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
             onDismissSendError={() => setSendMessageError(null)}
             readStates={readStates}
             memberReadStates={memberReadStates}
+            onStartCall={handleStartCall}
           />
         </div>
       ) : (
@@ -511,6 +522,23 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
 
       {showProfile && profile && (
         <ProfileModal onClose={() => setShowProfile(false)} />
+      )}
+
+      {call?.state === 'incoming' && (
+        <IncomingCallModal mode={call.mode} caller={call.peer} onAccept={acceptCall} onReject={rejectCall} />
+      )}
+
+      {call && call.state !== 'incoming' && (
+        <CallScreen
+          mode={call.mode}
+          state={call.state}
+          displayName={call.peer?.display_name || 'Unknown'}
+          avatarProfile={call.peer}
+          localStream={call.localStream}
+          remoteStream={call.remoteStream}
+          error={call.error}
+          onEnd={endCall}
+        />
       )}
     </div>
   )
