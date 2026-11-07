@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { MessageSquare, Moon, Sun, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import type { Theme } from '../context/ThemeContext'
+import { normalizeUsername, validateUsername } from '../lib/username'
 
 interface Props {
   theme: Theme
@@ -32,8 +33,9 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
         setLoading(false)
         return
       }
-      if (username.trim().length < 3) {
-        setError('Username must be at least 3 characters')
+      const usernameError = validateUsername(username)
+      if (usernameError) {
+        setError(usernameError)
         setLoading(false)
         return
       }
@@ -42,7 +44,7 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
         setLoading(false)
         return
       }
-      const { error } = await signUp(email, password, username.trim().toLowerCase(), displayName.trim())
+      const { error } = await signUp(email, password, normalizeUsername(username), displayName.trim())
       if (error) setError(error)
     }
     setLoading(false)

@@ -77,6 +77,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     if (profileError) {
+      if (profileError.message.includes('profiles_username_lower_key')) {
+        return { error: 'That username is already taken' }
+      }
       return { error: profileError.message }
     }
 
