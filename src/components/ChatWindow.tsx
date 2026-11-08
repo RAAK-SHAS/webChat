@@ -10,6 +10,8 @@ import MessageBubble from './MessageBubble'
 import EmojiPicker from './EmojiPicker'
 import ImageViewer from './ImageViewer'
 
+const MAX_INPUT_HEIGHT = 120
+
 interface Props {
   conversation: ConversationWithDetails
   messages: Message[]
@@ -70,14 +72,16 @@ export default function ChatWindow({
   const [viewerImage, setViewerImage] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
+  const [unseenCount, setUnseenCount] = useState(0)
   const [showCallModal, setShowCallModal] = useState<null | 'voice' | 'video'>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isAtBottomRef = useRef(true)
+  const lastMessageCountRef = useRef(0)
 
   const otherMembers = members.filter(m => m.id !== currentUserId)
   const displayName = conversation.title || otherMembers.map(m => m.display_name).join(', ') || 'Unknown'
@@ -122,6 +126,7 @@ export default function ChatWindow({
   useEffect(() => {
     isAtBottomRef.current = true
     setShowScrollBtn(false)
+    setUnseenCount(0)
   }, [conversation.id])
 
   // Jump to bottom as soon as messages arrive for this conversation
@@ -150,7 +155,22 @@ export default function ChatWindow({
     const atBottom = distance < 80
     isAtBottomRef.current = atBottom
     setShowScrollBtn(!atBottom)
+    if (atBottom) setUnseenCount(0)
   }
+
+  useEffect(() => {
+    const added = messages.length - lastMessageCountRef.current
+    lastMessageCountRef.current = messages.length
+    if (isAtBottomRef.current || added <= 0) return
+    setUnseenCount(count => count + added)
+  }, [messages.length])
+
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`
+  }, [input])
 
   // Cancel typing when switching conversations
   useEffect(() => {
@@ -159,7 +179,7 @@ export default function ChatWindow({
     }
   }, [conversation.id])
 
-  function handleInput(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleInput(e: React.ChangeEvent<HTMLTextAreaElement>) {
     setInput(e.target.value)
     if (editingMessage) return
     sendTyping(true)
@@ -167,28 +187,26 @@ export default function ChatWindow({
     typingTimeoutRef.current = setTimeout(() => sendTyping(false), 2000)
   }
 
-  async function handleSend() {
+  function handleSend() {
+    const text = input.trim()
+    if (!text) return
     if (editingMessage) {
-      if (input.trim()) {
- onEditMessage(editingMessage.id, input.trim())
-        setEditingMessage(null)
-      }
-      setInput('')
-      return
+      onEditMessage(editingMessage.id, text)
+      setEditingMessage(null)
+    } else {
+      onSendMessage(text, 'text', undefined, undefined, replyTo?.id || null)
+      setReplyTo(null)
     }
-
-    if (!input.trim()) return
-    onSendMessage(input.trim(), 'text', undefined, undefined, replyTo?.id || null)
     setInput('')
-    setReplyTo(null)
     sendTyping(false)
     isAtBottomRef.current = true
     inputRef.current?.focus()
     requestAnimationFrame(() => scrollToBottom('smooth'))
   }
 
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing) return
+    if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) {
       e.preventDefault()
       handleSend()
     }
@@ -374,18 +392,6 @@ export default function ChatWindow({
         )}
       </div>
 
-      {/* Scroll to bottom button */}
-      {showScrollBtn && (
-        <button
-          onClick={() => { isAtBottomRef.current = true; scrollToBottom('smooth'); setShowScrollBtn(false) }}
-          className="absolute right-6 bottom-24 z-30 w-10 h-10 rounded-full bg-white dark:bg-gray-800 shadow-lg border border-gray-200 dark:border-gray-700 flex items-center justify-center text-primary-600 dark:text-primary-400 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all animate-slide-up"
-          title="Scroll to latest"
-          aria-label="Scroll to latest messages"
-        >
-          <ArrowDown className="w-5 h-5" />
-        </button>
-      )}
-
       {/* Reply / Edit banner */}
       {(replyToMessage || editingMessage) && (
         <div className="px-4 py-2 border-t border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-900 flex items-center gap-2 animate-slide-up">
@@ -422,6 +428,17 @@ export default function ChatWindow({
 
       {/* Input */}
       <div className="px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 glass shrink-0 relative">
+        {showScrollBtn && (
+          <button
+            type="button"
+            onClick={() => { isAtBottomRef.current = true; setUnseenCount(0); setShowScrollBtn(false); scrollToBottom('smooth') }}
+            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium px-3.5 py-2 shadow-md transition-colors animate-slide-up"
+            aria-label={unseenCount > 0 ? `${unseenCount} new messages, scroll to latest` : 'Scroll to latest messages'}
+          >
+            <ArrowDown className="w-4 h-4" />
+            {unseenCount > 0 ? `${unseenCount} new` : 'Latest'}
+          </button>
+        )}
         {showEmoji && (
           <div className="absolute bottom-full left-4 mb-2 z-50">
             <EmojiPicker onSelect={handleEmojiSelect} onClose={() => setShowEmoji(false)} />
@@ -464,22 +481,25 @@ export default function ChatWindow({
           >
             <Smile className="w-5 h-5" />
           </button>
-          <div className="flex-1 relative">
-            <input
+          <div className="flex-1 min-w-0">
+            <textarea
               ref={inputRef}
-              type="text"
+              rows={1}
               enterKeyHint="send"
               value={input}
               onChange={handleInput}
               onKeyDown={handleKeyDown}
               placeholder={uploading ? 'Uploading...' : 'Write something...'}
-              disabled={uploading}
-              className="w-full bg-gray-100 dark:bg-gray-800 rounded-xl px-4 py-2.5 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all disabled:opacity-50"
+              aria-label="Message"
+              className="block w-full resize-none overflow-y-auto scrollbar-thin bg-gray-100 dark:bg-gray-800 rounded-xl px-4 py-2.5 text-sm leading-5 text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all"
             />
           </div>
           <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) => e.preventDefault()}
             onClick={handleSend}
+            aria-label="Send message"
             disabled={!input.trim() || uploading}
             className="p-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
