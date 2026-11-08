@@ -43,6 +43,11 @@
   }
 }
 
+.app-height {
+  height: 100vh;
+  height: 100dvh;
+}
+
 .typing-dot {
   animation: typing 1.4s infinite ease-in-out;
 }

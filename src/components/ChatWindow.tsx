@@ -71,6 +71,7 @@ export default function ChatWindow({
   const [uploading, setUploading] = useState(false)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [showCallModal, setShowCallModal] = useState<null | 'voice' | 'video'>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -182,6 +183,7 @@ export default function ChatWindow({
     setReplyTo(null)
     sendTyping(false)
     isAtBottomRef.current = true
+    inputRef.current?.focus()
     requestAnimationFrame(() => scrollToBottom('smooth'))
   }
 
@@ -263,7 +265,7 @@ export default function ChatWindow({
   return (
     <div className="flex flex-col h-full bg-gray-50 dark:bg-gray-950">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-800 glass shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-gray-200 dark:border-gray-800 glass shrink-0">
         <button
           onClick={onBack}
           className="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -317,7 +319,7 @@ export default function ChatWindow({
       </div>
 
       {/* Messages */}
-      <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto scrollbar-thin px-4 py-4 relative">
+      <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin px-3 sm:px-4 py-4 relative">
         {loading ? (
           <div className="flex items-center justify-center h-full">
             <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
@@ -419,13 +421,13 @@ export default function ChatWindow({
       )}
 
       {/* Input */}
-      <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-800 glass shrink-0 relative">
+      <div className="px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 glass shrink-0 relative">
         {showEmoji && (
           <div className="absolute bottom-full left-4 mb-2 z-50">
             <EmojiPicker onSelect={handleEmojiSelect} onClose={() => setShowEmoji(false)} />
           </div>
         )}
-        <div className="flex items-end gap-2 max-w-3xl mx-auto">
+        <div className="flex items-end gap-1 sm:gap-2 max-w-3xl mx-auto">
           <input
             ref={fileInputRef}
             type="file"
@@ -464,7 +466,9 @@ export default function ChatWindow({
           </button>
           <div className="flex-1 relative">
             <input
+              ref={inputRef}
               type="text"
+              enterKeyHint="send"
               value={input}
               onChange={handleInput}
               onKeyDown={handleKeyDown}
@@ -474,6 +478,7 @@ export default function ChatWindow({
             />
           </div>
           <button
+            onPointerDown={(e) => e.preventDefault()}
             onClick={handleSend}
             disabled={!input.trim() || uploading}
             className="p-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"

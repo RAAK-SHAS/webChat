@@ -1,8 +1,8 @@
 import { getInitials, getAvatarColor, cn } from '../lib/utils'
-import type { Profile } from '../types'
+import type { PublicProfile } from '../types'
 
 interface Props {
-  profile: Profile
+  profile: PublicProfile
   size?: 'sm' | 'md' | 'lg' | 'xl'
   online?: boolean
   className?: string

@@ -3,6 +3,7 @@ import { X, Camera, Loader2, Check } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { normalizeUsername, validateUsername } from '../lib/username'
+import type { Profile } from '../types'
 import Avatar from './Avatar'
 
 type Availability = { username: string; status: 'checking' | 'available' | 'taken' | 'error' }
@@ -103,7 +104,7 @@ export default function ProfileModal({ onClose }: { onClose: () => void }) {
   async function handleSave() {
     setSaving(true)
     setSaveError(null)
-    const updates: Partial<typeof profile> = {
+    const updates: Partial<Profile> = {
       display_name: displayName.trim(),
       avatar_url: avatarUrl,
     }

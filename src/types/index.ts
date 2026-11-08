@@ -8,6 +8,8 @@ export interface Profile {
   created_at: string
 }
 
+export type PublicProfile = Omit<Profile, 'email'>
+
 export interface Conversation {
   id: string
   title: string | null

@@ -3,7 +3,7 @@ import { Menu, Moon, Sun, LogOut, MessageSquare } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import type { Theme } from '../context/ThemeContext'
-import type { CallMode, ConversationWithDetails, Profile, Message, MessageReaction, ConversationReadState } from '../types'
+import type { CallMode, ConversationWithDetails, Profile, PublicProfile, Message, MessageReaction, ConversationReadState } from '../types'
 import { supabase } from '../lib/supabase'
 import ConversationList from './ConversationList'
 import ChatWindow from './ChatWindow'
@@ -358,7 +358,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
     }
   }, [profile])
 
-  const handleNewConversation = useCallback(async (selectedProfiles: Profile[], title?: string) => {
+  const handleNewConversation = useCallback(async (selectedProfiles: PublicProfile[], title?: string) => {
     const currentUserId = session?.user.id
     if (!profile || !currentUserId || selectedProfiles.length === 0) return
     setCreateError(null)
@@ -432,7 +432,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   }, [profile, session?.user.id, loadConversations])
 
   return (
-    <div className="flex h-screen bg-gray-50 dark:bg-gray-950 overflow-hidden">
+    <div className="app-height flex bg-gray-50 dark:bg-gray-950 overflow-hidden">
       {/* Sidebar */}
       <div className={`${
         sidebarOpen ? 'w-full md:w-80 lg:w-96' : 'w-0 md:w-0'
@@ -441,7 +441,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
       }`}>
         <div className="flex flex-col h-full">
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-4 border-b border-gray-200 dark:border-gray-800">
+          <div className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 border-b border-gray-200 dark:border-gray-800">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-primary-500 flex items-center justify-center">
                 <MessageSquare className="w-5 h-5 text-white" />
