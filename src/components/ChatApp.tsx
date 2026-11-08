@@ -12,6 +12,7 @@ import ProfileModal from './ProfileModal'
 import { useOnlineStatus } from '../hooks/useRealtime'
 import { markConversationsDelivered } from '../lib/receipts'
 import { useCalls } from '../hooks/useCalls'
+import { useChatNavigation } from '../hooks/useChatNavigation'
 import CallScreen from './CallScreen'
 import IncomingCallModal from './IncomingCallModal'
 
@@ -24,13 +25,14 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const { profile, session, signOut } = useAuth()
   const { isOnline } = useOnlineStatus()
   const [conversations, setConversations] = useState<ConversationWithDetails[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [reactions, setReactions] = useState<MessageReaction[]>([])
   const userId = profile?.id
+  const { call, startCall, acceptCall, rejectCall, endCall } = useCalls(userId)
+  const callActive = call !== null && call.state !== 'incoming' && call.state !== 'failed'
   const [showNewConv, setShowNewConv] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const { selectedId, selectChat, goBack, exitHint, leaveCallPrompt, dismissLeaveCall } = useChatNavigation(callActive, showNewConv || showProfile)
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [readStates, setReadStates] = useState<Map<string, string>>(new Map())
@@ -270,7 +272,6 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const selectedConv = conversations.find(c => c.id === selectedId) || null
   const members = selectedConv?.members ?? []
 
-  const { call, startCall, acceptCall, rejectCall, endCall } = useCalls(userId)
   const handleStartCall = useCallback((mode: CallMode) => {
     const peer = members.find(m => m.id !== userId)
     if (!selectedId || !peer) return
@@ -393,7 +394,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
 
           if (existingConv) {
             setShowNewConv(false)
-            setSelectedId(existingConv.id)
+            selectChat(existingConv.id)
             await loadConversations()
             return
           }
@@ -427,18 +428,16 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
     }
 
     setShowNewConv(false)
-    setSelectedId(conv.id)
+    selectChat(conv.id)
     await loadConversations()
-  }, [profile, session?.user.id, loadConversations])
+  }, [profile, session?.user.id, loadConversations, selectChat])
 
   return (
     <div className="app-height flex bg-gray-50 dark:bg-gray-950 overflow-hidden">
       {/* Sidebar */}
       <div className={`${
-        sidebarOpen ? 'w-full md:w-80 lg:w-96' : 'w-0 md:w-0'
-      } transition-all duration-300 overflow-hidden border-r border-gray-200 dark:border-gray-800 glass shrink-0 ${
-        selectedId && 'hidden md:block'
-      }`}>
+        selectedId ? 'hidden lg:flex' : 'flex'
+      } w-full lg:w-96 shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 glass`}>
         <div className="flex flex-col h-full">
           {/* Header */}
           <div className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 border-b border-gray-200 dark:border-gray-800">
@@ -477,8 +476,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
             conversations={conversations}
             selectedId={selectedId}
             onSelect={(id) => {
-              setSelectedId(id)
-              setSidebarOpen(false)
+              selectChat(id)
               markAsRead(id)
             }}
             onNewConversation={() => setShowNewConv(true)}
@@ -491,7 +489,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
 
       {/* Chat area */}
       {selectedConv ? (
-        <div className="flex-1 flex flex-col min-w-0">
+        <div key={selectedConv.id} className="flex-1 flex flex-col min-w-0 animate-slide-in-right">
           <ChatWindow
             conversation={selectedConv}
             messages={messages}
@@ -502,7 +500,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
             onEditMessage={handleEditMessage}
             onDeleteMessage={handleDeleteMessage}
             onToggleReaction={handleToggleReaction}
-            onBack={() => { setSelectedId(null); setSidebarOpen(true) }}
+            onBack={goBack}
             loading={loadingMessages}
             isOnline={isOnline}
             sendMessageError={sendMessageError}
@@ -514,7 +512,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
           />
         </div>
       ) : (
-        <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-gray-950">
+        <div className="hidden lg:flex flex-1 items-center justify-center bg-gray-50 dark:bg-gray-950">
           <div className="text-center max-w-sm px-6">
             <div className="w-20 h-20 rounded-3xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4">
               <MessageSquare className="w-10 h-10 text-gray-400 dark:text-gray-600" />
@@ -524,12 +522,41 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
               Choose a conversation from the sidebar, or start a new one to begin chatting.
             </p>
             <button
-              onClick={() => { setShowNewConv(true); setSidebarOpen(true) }}
+              onClick={() => setShowNewConv(true)}
               className="inline-flex items-center gap-2 bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl px-5 py-2.5 transition-colors"
             >
               <Menu className="w-4 h-4" />
               Start a conversation
             </button>
+          </div>
+        </div>
+      )}
+
+      {exitHint && (
+        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium px-4 py-2.5 shadow-lg animate-slide-up">
+          Press back again to exit
+        </div>
+      )}
+
+      {leaveCallPrompt && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
+          <div role="alertdialog" aria-labelledby="leave-call-title" className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 animate-scale-in">
+            <h3 id="leave-call-title" className="text-base font-semibold text-gray-900 dark:text-white mb-1">End call?</h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">Going back will end your call with {call?.peer?.display_name || 'this person'}.</p>
+            <div className="flex gap-2">
+              <button
+                onClick={dismissLeaveCall}
+                className="flex-1 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium rounded-xl px-4 py-2.5 transition-colors"
+              >
+                Stay
+              </button>
+              <button
+                onClick={() => { dismissLeaveCall(); endCall() }}
+                className="flex-1 bg-error-500 hover:bg-error-600 text-white font-medium rounded-xl px-4 py-2.5 transition-colors"
+              >
+                End call
+              </button>
+            </div>
           </div>
         </div>
       )}
