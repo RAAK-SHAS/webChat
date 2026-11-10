@@ -14,6 +14,7 @@ export interface ActiveCall {
   error: string | null
   localStream: MediaStream | null
   remoteStream: MediaStream | null
+  reconnecting: boolean
 }
 
 interface CallSession {
@@ -71,7 +72,8 @@ export function useCalls(userId: string | undefined) {
     }
     pc.onconnectionstatechange = () => {
       if (!isCurrent(session)) return
-      if (pc.connectionState === 'connected') updateCall({ state: 'active' })
+      if (pc.connectionState === 'connected') updateCall({ state: 'active', reconnecting: false })
+      if (pc.connectionState === 'disconnected') updateCall({ reconnecting: true })
       if (pc.connectionState === 'failed') {
         updateCall({ state: 'failed', error: 'The connection could not be established. Check your network and try again.' })
       }
@@ -82,7 +84,7 @@ export function useCalls(userId: string | undefined) {
     if (!userId || sessionRef.current) return
     const session: CallSession = { callId: null, direction: 'outgoing', mode, offer: null, pc: null, localStream: null, ringTimer: null }
     sessionRef.current = session
-    setCall({ mode, state: 'connecting', peer, error: null, localStream: null, remoteStream: null })
+    setCall({ mode, state: 'connecting', peer, error: null, localStream: null, remoteStream: null, reconnecting: false })
 
     try {
       const localStream = await acquireMedia(mode)
@@ -140,7 +142,7 @@ export function useCalls(userId: string | undefined) {
     }
     sessionRef.current = session
     session.ringTimer = setTimeout(() => { void finishCall('missed') }, RING_TIMEOUT_MS)
-    setCall({ mode: record.mode, state: 'incoming', peer: null, error: null, localStream: null, remoteStream: null })
+    setCall({ mode: record.mode, state: 'incoming', peer: null, error: null, localStream: null, remoteStream: null, reconnecting: false })
 
     void supabase
       .from('profiles')

@@ -582,6 +582,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
         <CallScreen
           mode={call.mode}
           state={call.state}
+          reconnecting={call.reconnecting}
           displayName={call.peer?.display_name || 'Unknown'}
           avatarProfile={call.peer}
           localStream={call.localStream}
