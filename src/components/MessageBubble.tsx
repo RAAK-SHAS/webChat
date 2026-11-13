@@ -1,9 +1,43 @@
 import { useState, useRef, useEffect } from 'react'
-import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck, Clock } from 'lucide-react'
+import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck, Clock, Phone, Video, PhoneMissed } from 'lucide-react'
 import type { DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { cn, formatTime, formatFullTime } from '../lib/utils'
 import Avatar from './Avatar'
 import EmojiPicker from './EmojiPicker'
+
+function formatCallDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+function renderCallMessage(message: Message) {
+  let parsed: { mode?: string; outcome?: string; durationSeconds?: number } = {}
+  try { parsed = JSON.parse(message.content || '{}') } catch { /* ignore */ }
+  const mode = parsed.mode === 'video' ? 'video' : 'voice'
+  const outcome = parsed.outcome || 'ended'
+  const duration = parsed.durationSeconds ?? 0
+
+  const icon = outcome === 'missed' ? <PhoneMissed className="w-4 h-4 text-error-500" />
+    : mode === 'video' ? <Video className="w-4 h-4 text-primary-500" />
+    : <Phone className="w-4 h-4 text-primary-500" />
+
+  const label = outcome === 'missed'
+    ? 'Missed call'
+    : outcome === 'rejected'
+      ? 'Call declined'
+      : `${mode === 'video' ? 'Video' : 'Voice'} call · ${formatCallDuration(duration)}`
+
+  return (
+    <div className="flex items-center justify-center gap-1.5 py-1 text-xs text-gray-500 dark:text-gray-400">
+      {icon}
+      <span>{label}</span>
+      <span className="text-gray-400 dark:text-gray-500">·</span>
+      <span className="text-gray-400 dark:text-gray-500">{formatTime(message.created_at)}</span>
+    </div>
+  )
+}
 
 interface Props {
   message: Message
@@ -59,6 +93,10 @@ export default function MessageBubble({
     document.addEventListener('mousedown', handleClick)
     return () => document.removeEventListener('mousedown', handleClick)
   }, [])
+
+  if (message.type === 'call') {
+    return renderCallMessage(message)
+  }
 
   if (message.deleted_at) {
     return (

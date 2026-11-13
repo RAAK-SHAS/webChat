@@ -36,6 +36,50 @@ export function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 4000): Pr
   })
 }
 
+export async function flipCamera(localStream: MediaStream): Promise<void> {
+  const videoTrack = localStream.getVideoTracks()[0]
+  if (!videoTrack) return
+  const currentFacing = (videoTrack.getSettings().facingMode as string) || 'user'
+  const newFacing = currentFacing === 'user' ? 'environment' : 'user'
+  try {
+    const newTrack = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: newFacing } },
+      audio: false,
+    })
+    const [replacement] = newTrack.getVideoTracks()
+    if (!replacement) return
+    videoTrack.stop()
+    localStream.removeTrack(videoTrack)
+    localStream.addTrack(replacement)
+  } catch {
+    // Some devices (desktop) don't support facingMode:exact; fall back to toggle via constraints
+    await videoTrack.applyConstraints({ advanced: [{ facingMode: newFacing } as MediaTrackConstraintSet] }).catch(() => {})
+  }
+}
+
+export async function getSpeakerDevices(): Promise<MediaDeviceInfo[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return []
+  const devices = await navigator.mediaDevices.enumerateDevices()
+  return devices.filter(d => d.kind === 'audiooutput')
+}
+
+export async function setSpeakerSink(el: HTMLMediaElement | null, deviceId: string): Promise<boolean> {
+  if (!el) return false
+  const sink = el as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }
+  if (!sink.setSinkId) return false
+  try {
+    await sink.setSinkId(deviceId)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function acquireScreenShare(): Promise<MediaStream | null> {
+  if (!navigator.mediaDevices?.getDisplayMedia) return null
+  return navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+}
+
 export function describeMediaError(e: unknown): string {
   const name = (e as { name?: string })?.name
   if (name === 'NotAllowedError') return 'Microphone/camera access was denied. Allow access in your browser to start a call.'

@@ -28,7 +28,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [reactions, setReactions] = useState<MessageReaction[]>([])
   const userId = profile?.id
-  const { call, startCall, acceptCall, rejectCall, endCall } = useCalls(userId)
+  const { call, summary, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary } = useCalls(userId)
   const callActive = call !== null && call.state !== 'incoming' && call.state !== 'failed'
   const [showNewConv, setShowNewConv] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
@@ -583,12 +583,17 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
           mode={call.mode}
           state={call.state}
           reconnecting={call.reconnecting}
+          screenSharing={call.screenSharing}
           displayName={call.peer?.display_name || 'Unknown'}
           avatarProfile={call.peer}
           localStream={call.localStream}
           remoteStream={call.remoteStream}
           error={call.error}
+          summary={summary}
           onEnd={endCall}
+          onFlipCamera={flipCamera}
+          onToggleScreenShare={toggleScreenShare}
+          onDismissSummary={dismissSummary}
         />
       )}
     </div>

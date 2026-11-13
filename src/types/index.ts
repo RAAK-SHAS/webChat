@@ -38,7 +38,7 @@ export interface Message {
   conversation_id: string
   sender_id: string
   content: string | null
-  type: 'text' | 'image' | 'file'
+  type: 'text' | 'image' | 'file' | 'call'
   file_url: string | null
   file_name: string | null
   reply_to: string | null

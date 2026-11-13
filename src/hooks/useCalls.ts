@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { acquireMedia, createPeerConnection, describeMediaError, waitForIceGathering } from '../lib/webrtc'
+import { acquireMedia, createPeerConnection, describeMediaError, waitForIceGathering, flipCamera as flipCameraTracks, acquireScreenShare } from '../lib/webrtc'
 import type { CallMode, CallRecord, Profile } from '../types'
 
 const RING_TIMEOUT_MS = 30_000
 
-export type CallState = 'incoming' | 'connecting' | 'ringing' | 'active' | 'failed'
+export type CallState = 'incoming' | 'connecting' | 'ringing' | 'active' | 'failed' | 'ended'
+
+export type CallOutcome = 'ended' | 'rejected' | 'missed'
+
+export interface CallSummary {
+  mode: CallMode
+  outcome: CallOutcome
+  durationSeconds: number
+  peer: Profile | null
+}
 
 export interface ActiveCall {
   mode: CallMode
@@ -15,6 +24,7 @@ export interface ActiveCall {
   localStream: MediaStream | null
   remoteStream: MediaStream | null
   reconnecting: boolean
+  screenSharing: boolean
 }
 
 interface CallSession {
@@ -24,7 +34,9 @@ interface CallSession {
   offer: RTCSessionDescriptionInit | null
   pc: RTCPeerConnection | null
   localStream: MediaStream | null
+  sender: RTCRtpSender | null
   ringTimer: ReturnType<typeof setTimeout> | null
+  activeStartTime: number | null
 }
 
 function stopStream(stream: MediaStream | null) {
@@ -40,9 +52,19 @@ async function closeCallRecord(callId: string, status: 'ended' | 'rejected' | 'm
   if (error) console.error('Error updating call:', error)
 }
 
+async function insertCallMessage(conversationId: string, mode: CallMode, outcome: CallOutcome, durationSeconds: number) {
+  const content = JSON.stringify({ mode, outcome, durationSeconds })
+  const { error } = await supabase
+    .from('messages')
+    .insert({ conversation_id: conversationId, type: 'call', content })
+  if (error) console.error('Error inserting call message:', error)
+}
+
 export function useCalls(userId: string | undefined) {
   const [call, setCall] = useState<ActiveCall | null>(null)
+  const [summary, setSummary] = useState<CallSummary | null>(null)
   const sessionRef = useRef<CallSession | null>(null)
+  const conversationIdRef = useRef<string | null>(null)
 
   const isCurrent = (session: CallSession) => sessionRef.current === session
 
@@ -53,17 +75,35 @@ export function useCalls(userId: string | undefined) {
   const teardown = useCallback(() => {
     const session = sessionRef.current
     sessionRef.current = null
+    conversationIdRef.current = null
     if (session?.ringTimer) clearTimeout(session.ringTimer)
     session?.pc?.close()
     stopStream(session?.localStream ?? null)
     setCall(null)
   }, [])
 
-  const finishCall = useCallback(async (status: 'ended' | 'rejected' | 'missed') => {
-    const callId = sessionRef.current?.callId ?? null
+  const finishCall = useCallback(async (status: CallOutcome) => {
+    const session = sessionRef.current
+    const callId = session?.callId ?? null
+    const convId = conversationIdRef.current
+    const mode = session?.mode ?? 'voice'
+    const peer = call?.peer ?? null
+
+    const durationSeconds = session?.activeStartTime
+      ? Math.max(0, Math.round((Date.now() - session.activeStartTime) / 1000))
+      : 0
+
     teardown()
     if (callId) await closeCallRecord(callId, status)
-  }, [teardown])
+
+    if (convId) await insertCallMessage(convId, mode, status, durationSeconds)
+
+    if (status === 'ended' && durationSeconds > 0) {
+      setSummary({ mode, outcome: status, durationSeconds, peer })
+    } else if (status === 'missed' || status === 'rejected') {
+      setSummary({ mode, outcome: status, durationSeconds: 0, peer })
+    }
+  }, [teardown, call?.peer])
 
   const attachPeer = useCallback((pc: RTCPeerConnection, session: CallSession) => {
     pc.ontrack = (event) => {
@@ -72,7 +112,10 @@ export function useCalls(userId: string | undefined) {
     }
     pc.onconnectionstatechange = () => {
       if (!isCurrent(session)) return
-      if (pc.connectionState === 'connected') updateCall({ state: 'active', reconnecting: false })
+      if (pc.connectionState === 'connected') {
+        if (session.activeStartTime === null) session.activeStartTime = Date.now()
+        updateCall({ state: 'active', reconnecting: false })
+      }
       if (pc.connectionState === 'disconnected') updateCall({ reconnecting: true })
       if (pc.connectionState === 'failed') {
         updateCall({ state: 'failed', error: 'The connection could not be established. Check your network and try again.' })
@@ -82,9 +125,11 @@ export function useCalls(userId: string | undefined) {
 
   const startCall = useCallback(async (conversationId: string, peer: Profile, mode: CallMode) => {
     if (!userId || sessionRef.current) return
-    const session: CallSession = { callId: null, direction: 'outgoing', mode, offer: null, pc: null, localStream: null, ringTimer: null }
+    const session: CallSession = { callId: null, direction: 'outgoing', mode, offer: null, pc: null, localStream: null, sender: null, ringTimer: null, activeStartTime: null }
     sessionRef.current = session
-    setCall({ mode, state: 'connecting', peer, error: null, localStream: null, remoteStream: null, reconnecting: false })
+    conversationIdRef.current = conversationId
+    setSummary(null)
+    setCall({ mode, state: 'connecting', peer, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
 
     try {
       const localStream = await acquireMedia(mode)
@@ -98,7 +143,7 @@ export function useCalls(userId: string | undefined) {
       const pc = createPeerConnection()
       session.pc = pc
       attachPeer(pc, session)
-      localStream.getTracks().forEach(track => pc.addTrack(track, localStream))
+      localStream.getTracks().forEach(track => { pc.addTrack(track, localStream) })
       await pc.setLocalDescription(await pc.createOffer())
       await waitForIceGathering(pc)
       const offer = pc.localDescription?.toJSON()
@@ -138,11 +183,15 @@ export function useCalls(userId: string | undefined) {
       offer: record.offer,
       pc: null,
       localStream: null,
+      sender: null,
       ringTimer: null,
+      activeStartTime: null,
     }
     sessionRef.current = session
+    conversationIdRef.current = record.conversation_id
     session.ringTimer = setTimeout(() => { void finishCall('missed') }, RING_TIMEOUT_MS)
-    setCall({ mode: record.mode, state: 'incoming', peer: null, error: null, localStream: null, remoteStream: null, reconnecting: false })
+    setSummary(null)
+    setCall({ mode: record.mode, state: 'incoming', peer: null, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
 
     void supabase
       .from('profiles')
@@ -175,7 +224,7 @@ export function useCalls(userId: string | undefined) {
       const pc = createPeerConnection()
       session.pc = pc
       attachPeer(pc, session)
-      localStream.getTracks().forEach(track => pc.addTrack(track, localStream))
+      localStream.getTracks().forEach(track => { pc.addTrack(track, localStream) })
       await pc.setRemoteDescription(session.offer)
       await pc.setLocalDescription(await pc.createAnswer())
       await waitForIceGathering(pc)
@@ -221,6 +270,51 @@ export function useCalls(userId: string | undefined) {
   const rejectCall = useCallback(() => { void finishCall('rejected') }, [finishCall])
   const endCall = useCallback(() => { void finishCall('ended') }, [finishCall])
 
+  const dismissSummary = useCallback(() => setSummary(null), [])
+
+  const flipCamera = useCallback(async () => {
+    const session = sessionRef.current
+    if (!session?.localStream) return
+    await flipCameraTracks(session.localStream)
+    updateCall({ localStream: session.localStream })
+  }, [updateCall])
+
+  const toggleScreenShare = useCallback(async () => {
+    const session = sessionRef.current
+    if (!session?.pc || !session.localStream) return
+
+    if (call?.screenSharing) {
+      const sender = session.sender
+      if (sender && session.localStream) {
+        const videoTrack = session.localStream.getVideoTracks()[0]
+        if (videoTrack) await sender.replaceTrack(videoTrack).catch(() => {})
+      }
+      session.sender = null
+      updateCall({ screenSharing: false })
+      return
+    }
+
+    try {
+      const screenStream = await acquireScreenShare()
+      if (!screenStream || !isCurrent(session)) return
+      const screenTrack = screenStream.getVideoTracks()[0]
+      const sender = session.pc.getSenders().find(s => s.track?.kind === 'video')
+      if (!sender) return
+      await sender.replaceTrack(screenTrack)
+      session.sender = sender
+      screenTrack.onended = () => {
+        if (!isCurrent(session)) return
+        const originalTrack = session.localStream?.getVideoTracks()[0]
+        if (originalTrack) sender.replaceTrack(originalTrack).catch(() => {})
+        session.sender = null
+        updateCall({ screenSharing: false })
+      }
+      updateCall({ screenSharing: true })
+    } catch (e) {
+      console.error('Error starting screen share:', e)
+    }
+  }, [call?.screenSharing, updateCall])
+
   useEffect(() => {
     if (!userId) return
     const channel = supabase
@@ -238,5 +332,5 @@ export function useCalls(userId: string | undefined) {
     return () => { void supabase.removeChannel(channel) }
   }, [userId, handleIncomingCall, handleCallUpdate])
 
-  return { call, startCall, acceptCall, rejectCall, endCall }
+  return { call, summary, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary }
 }
