@@ -273,10 +273,12 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const members = selectedConv?.members ?? []
 
   const handleStartCall = useCallback((mode: CallMode) => {
-    const peer = members.find(m => m.id !== userId)
-    if (!selectedId || !peer) return
-    void startCall(selectedId, peer, mode)
-  }, [members, selectedId, userId, startCall])
+    if (!selectedId) return
+    const peer = selectedConv?.type === 'group' ? null : members.find(m => m.id !== userId) ?? null
+    if (selectedConv?.type !== 'group' && !peer) return
+    const label = selectedConv?.title || peer?.display_name || 'Unknown'
+    void startCall(selectedId, peer, mode, label)
+  }, [selectedConv, members, selectedId, userId, startCall])
 
   const [sendMessageError, setSendMessageError] = useState<string | null>(null)
   const handleSendMessage = useCallback(async (content: string, type?: 'text' | 'image' | 'file', fileUrl?: string, fileName?: string, replyTo?: string | null) => {
@@ -584,7 +586,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
           state={call.state}
           reconnecting={call.reconnecting}
           screenSharing={call.screenSharing}
-          displayName={call.peer?.display_name || 'Unknown'}
+          displayName={call.label || call.peer?.display_name || 'Unknown'}
           avatarProfile={call.peer}
           localStream={call.localStream}
           remoteStream={call.remoteStream}

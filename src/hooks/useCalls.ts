@@ -20,6 +20,7 @@ export interface ActiveCall {
   mode: CallMode
   state: CallState
   peer: Profile | null
+  label: string
   error: string | null
   localStream: MediaStream | null
   remoteStream: MediaStream | null
@@ -123,13 +124,13 @@ export function useCalls(userId: string | undefined) {
     }
   }, [updateCall])
 
-  const startCall = useCallback(async (conversationId: string, peer: Profile, mode: CallMode) => {
+  const startCall = useCallback(async (conversationId: string, peer: Profile | null, mode: CallMode, label: string) => {
     if (!userId || sessionRef.current) return
     const session: CallSession = { callId: null, direction: 'outgoing', mode, offer: null, pc: null, localStream: null, sender: null, ringTimer: null, activeStartTime: null }
     sessionRef.current = session
     conversationIdRef.current = conversationId
     setSummary(null)
-    setCall({ mode, state: 'connecting', peer, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
+    setCall({ mode, state: 'connecting', peer, label, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
 
     try {
       const localStream = await acquireMedia(mode)
@@ -151,7 +152,7 @@ export function useCalls(userId: string | undefined) {
 
       const { data, error } = await supabase
         .from('calls')
-        .insert({ conversation_id: conversationId, caller_id: userId, callee_id: peer.id, mode, offer })
+        .insert({ conversation_id: conversationId, caller_id: userId, callee_id: peer?.id ?? null, mode, offer })
         .select('id')
         .single()
       if (error || !data) {
@@ -191,7 +192,7 @@ export function useCalls(userId: string | undefined) {
     conversationIdRef.current = record.conversation_id
     session.ringTimer = setTimeout(() => { void finishCall('missed') }, RING_TIMEOUT_MS)
     setSummary(null)
-    setCall({ mode: record.mode, state: 'incoming', peer: null, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
+    setCall({ mode: record.mode, state: 'incoming', peer: null, label: '', error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
 
     void supabase
       .from('profiles')
@@ -200,7 +201,7 @@ export function useCalls(userId: string | undefined) {
       .maybeSingle()
       .then(({ data, error }) => {
         if (error) console.error('Error loading caller:', error)
-        if (isCurrent(session)) updateCall({ peer: (data as Profile | null) ?? null })
+        if (isCurrent(session)) updateCall({ peer: (data as Profile | null) ?? null, label: (data as Profile | null)?.display_name || 'Unknown' })
       })
   }, [finishCall, updateCall])
 
@@ -251,6 +252,11 @@ export function useCalls(userId: string | undefined) {
     if (!session || session.callId !== record.id) return
 
     if (record.status === 'accepted') {
+      // Group call: another member answered before us, so stop ringing
+      if (session.direction === 'incoming' && !session.pc) {
+        teardown()
+        return
+      }
       const pc = session.pc
       if (session.direction === 'outgoing' && pc && record.answer && !pc.currentRemoteDescription) {
         if (session.ringTimer) clearTimeout(session.ringTimer)
@@ -320,8 +326,14 @@ export function useCalls(userId: string | undefined) {
     const channel = supabase
       .channel(`calls-${userId}`)
       .on('postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'calls', filter: `callee_id=eq.${userId}` },
-        (payload) => handleIncomingCall(payload.new as CallRecord)
+        { event: 'INSERT', schema: 'public', table: 'calls' },
+        (payload) => {
+          const record = payload.new as CallRecord
+          if (record.caller_id === userId) return
+          // Direct calls ring only the named callee; group calls (no callee) ring everyone
+          if (record.callee_id && record.callee_id !== userId) return
+          handleIncomingCall(record)
+        }
       )
       .on('postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'calls' },
