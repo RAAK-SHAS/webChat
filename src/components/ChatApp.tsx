@@ -445,7 +445,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
               <div className="w-9 h-9 rounded-xl bg-primary-500 flex items-center justify-center">
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
-              <h1 className="text-lg font-bold text-gray-900 dark:text-white">Pulse</h1>
+              <h1 className="text-lg font-bold text-gray-900 dark:text-white font-display">Pulse</h1>
             </div>
             <div className="flex items-center gap-1">
               <button

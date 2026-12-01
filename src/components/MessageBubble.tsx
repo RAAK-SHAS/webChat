@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck, Clock, Phone, Video, PhoneMissed } from 'lucide-react'
+import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck, Clock, Phone, Video, PhoneMissed, Copy } from 'lucide-react'
 import type { DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { cn, formatTime, formatFullTime } from '../lib/utils'
 import Avatar from './Avatar'
@@ -39,6 +39,19 @@ function renderCallMessage(message: Message) {
   )
 }
 
+function HighlightedText({ text, highlight }: { text: string; highlight?: string }) {
+  if (!highlight) return <>{text}</>
+  const escaped = highlight.replace(/[.*+?^${}()|[\]\\]/g, '\\interface Props {')
+  const parts = text.split(new RegExp(`(${escaped})`, 'ig'))
+  return (
+    <>
+      {parts.map((part, i) => part.toLowerCase() === highlight.toLowerCase()
+        ? <mark key={i} className="bg-warning-200 dark:bg-warning-500/40 text-inherit rounded-sm px-0.5">{part}</mark>
+        : <span key={i}>{part}</span>)}
+    </>
+  )
+}
+
 interface Props {
   message: Message
   sender?: Profile
@@ -52,6 +65,7 @@ interface Props {
   onDelete: () => void
   onToggleReaction: (emoji: string) => void
   onImageClick: (url: string) => void
+  highlight?: string
 }
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉']
@@ -76,8 +90,10 @@ export default function MessageBubble({
   onDelete,
   onToggleReaction,
   onImageClick,
+  highlight,
 }: Props) {
   const [showMenu, setShowMenu] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [showQuickReactions, setShowQuickReactions] = useState(false)
   const [showFullEmoji, setShowFullEmoji] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -93,6 +109,15 @@ export default function MessageBubble({
     document.addEventListener('mousedown', handleClick)
     return () => document.removeEventListener('mousedown', handleClick)
   }, [])
+
+  function handleCopy() {
+    if (!message.content) return
+    navigator.clipboard?.writeText(message.content).then(() => {
+      setCopied(true)
+      setShowMenu(false)
+      setTimeout(() => setCopied(false), 1500)
+    }).catch(() => {})
+  }
 
   if (message.type === 'call') {
     return renderCallMessage(message)
@@ -173,7 +198,9 @@ export default function MessageBubble({
                 <Download className="w-4 h-4 opacity-70" />
               </a>
             ) : (
-              <p className="whitespace-pre-wrap break-words">{message.content}</p>
+              <p className="whitespace-pre-wrap break-words">
+                <HighlightedText text={message.content || ''} highlight={message.type === 'text' ? highlight : undefined} />
+              </p>
             )}
           </div>
 
@@ -249,6 +276,13 @@ export default function MessageBubble({
               className="p-1.5 rounded-lg bg-white dark:bg-gray-800 shadow-md text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
             >
               <Reply className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleCopy}
+              className="p-1.5 rounded-lg bg-white dark:bg-gray-800 shadow-md text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+              title="Copy message"
+            >
+              {copied ? <Check className="w-4 h-4 text-success-600" /> : <Copy className="w-4 h-4" />}
             </button>
             <button
               onClick={() => setShowMenu(!showMenu)}

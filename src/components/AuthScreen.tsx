@@ -67,7 +67,7 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
           <div className="w-16 h-16 rounded-2xl bg-primary-500 flex items-center justify-center shadow-lg shadow-primary-500/30 mb-4">
             <MessageSquare className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Pulse Chat</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white font-display">Pulse Chat</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             {mode === 'signin' ? 'Welcome back' : 'Create your account'}
           </p>

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
-import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, FileText, Download, ArrowDown, Check, CheckCheck } from 'lucide-react'
+import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, FileText, Download, ArrowDown, Check, CheckCheck, Search } from 'lucide-react'
 import type { CallMode, ConversationWithDetails, DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { useAuth } from '../context/AuthContext'
 import { useTypingIndicator } from '../hooks/useRealtime'
@@ -74,6 +74,8 @@ export default function ChatWindow({
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [unseenCount, setUnseenCount] = useState(0)
   const [showCallModal, setShowCallModal] = useState<null | 'voice' | 'video'>(null)
+  const [search, setSearch] = useState('')
+  const [showSearch, setShowSearch] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -280,6 +282,12 @@ export default function ChatWindow({
     return messages.find(m => m.id === replyTo.id) || null
   }, [replyTo, messages])
 
+  const matchedIds = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return null
+    return new Set(messages.filter(m => m.type !== 'call' && !m.deleted_at && m.content?.toLowerCase().includes(q)).map(m => m.id))
+  }, [search, messages])
+
   return (
     <div className="flex flex-col h-full bg-gray-50 dark:bg-gray-950">
       {/* Header */}
@@ -296,7 +304,7 @@ export default function ChatWindow({
           <Avatar profile={avatarProfile} online={anyOnline} />
         )}
         <div className="flex-1 min-w-0">
-          <h2 className="font-semibold text-sm text-gray-900 dark:text-white truncate">{displayName}</h2>
+          <h2 className="font-semibold text-sm text-gray-900 dark:text-white truncate font-display">{displayName}</h2>
           {typingProfiles.length > 0 ? (
             <p className="text-xs text-primary-600 dark:text-primary-400 flex items-center gap-1">
               typing
@@ -320,6 +328,14 @@ export default function ChatWindow({
         </div>
         <div className="flex items-center gap-1">
           <button
+            onClick={() => { setShowSearch(s => !s); setSearch('') }}
+            className={cn('p-2 rounded-lg transition-colors', showSearch ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10' : 'text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800')}
+            title="Search in conversation"
+            aria-label="Search in conversation"
+          >
+            <Search className="w-5 h-5" />
+          </button>
+          <button
             onClick={() => setShowCallModal('voice')}
             className="p-2 rounded-lg text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             title="Voice call"
@@ -335,6 +351,36 @@ export default function ChatWindow({
           </button>
         </div>
       </div>
+
+      {/* Search bar */}
+      {showSearch && (
+        <div className="px-3 sm:px-4 py-2 border-b border-gray-200 dark:border-gray-800 glass shrink-0 animate-slide-up">
+          <div className="relative max-w-3xl mx-auto">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search in this conversation..."
+              aria-label="Search in this conversation"
+              autoFocus
+              className="w-full bg-gray-100 dark:bg-gray-800 rounded-xl pl-9 pr-9 py-2 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all"
+            />
+            <button
+              onClick={() => { setSearch(''); setShowSearch(false) }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              aria-label="Close search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {search.trim() && (
+              <p className="absolute right-11 top-1/2 -translate-y-1/2 text-xs text-gray-400 tabular-nums pointer-events-none">
+                {matchedIds?.size || 0}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Messages */}
       <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin px-3 sm:px-4 py-4 relative">
@@ -383,6 +429,7 @@ export default function ChatWindow({
                     onDelete={() => onDeleteMessage(msg.id)}
                     onToggleReaction={(emoji) => onToggleReaction(msg.id, emoji)}
                     onImageClick={(url) => setViewerImage(url)}
+                    highlight={matchedIds?.has(msg.id) ? search.trim() : undefined}
                   />
                 </div>
               )
