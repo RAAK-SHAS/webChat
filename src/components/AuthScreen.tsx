@@ -51,7 +51,9 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950 p-4 relative">
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950 p-4 relative overflow-hidden">
+      <div aria-hidden className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-primary-200/40 dark:bg-primary-500/10 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-accent-200/40 dark:bg-accent-500/10 blur-3xl" />
       <button
         onClick={toggleTheme}
         className="absolute top-6 right-6 p-2.5 rounded-xl text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"

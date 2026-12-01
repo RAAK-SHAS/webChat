@@ -100,8 +100,8 @@ export default function ConversationList({
                   key={conv.id}
                   onClick={() => onSelect(conv.id)}
                   className={cn(
-                    'w-full flex items-center gap-3 px-3 py-3 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors text-left',
-                    selectedId === conv.id && 'bg-primary-50 dark:bg-primary-500/10',
+                    'relative w-full flex items-center gap-3 px-3 py-3 hover:bg-gray-100 dark:hover:bg-gray-800/50 active:bg-gray-200/70 dark:active:bg-gray-800 transition-colors text-left rounded-xl mx-1',
+                    selectedId === conv.id && 'bg-primary-50 dark:bg-primary-500/10 hover:bg-primary-50 dark:hover:bg-primary-500/10',
                   )}
                 >
                   {avatarProfile ? (
