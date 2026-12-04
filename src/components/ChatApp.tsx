@@ -590,6 +590,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
           avatarProfile={call.peer}
           localStream={call.localStream}
           remoteStream={call.remoteStream}
+          remotePeers={remotePeers}
           error={call.error}
           summary={summary}
           participants={participants}
