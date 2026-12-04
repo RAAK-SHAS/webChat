@@ -1,15 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { MessageSquare, Moon, Sun, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import type { Theme } from '../context/ThemeContext'
 import { normalizeUsername, validateUsername } from '../lib/username'
 
-interface Props {
-  theme: Theme
-  toggleTheme: () => void
-}
-
-export default function AuthScreen({ theme, toggleTheme }: Props) {
+export default function AuthScreen() {
   const { signIn, signUp } = useAuth()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
@@ -51,29 +45,17 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-950 p-4 relative overflow-hidden">
-      <div aria-hidden className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full bg-primary-200/40 dark:bg-primary-500/10 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-accent-200/40 dark:bg-accent-500/10 blur-3xl" />
-      <button
-        onClick={toggleTheme}
-        className="absolute top-6 right-6 p-2.5 rounded-xl text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-        aria-label="Toggle theme"
-      >
-        {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-      </button>
-
-      <div className="w-full max-w-md animate-slide-up">
-        <div className="flex flex-col items-center mb-8">
-          <div className="w-16 h-16 rounded-2xl bg-primary-500 flex items-center justify-center shadow-lg shadow-primary-500/30 mb-4">
-            <MessageSquare className="w-8 h-8 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white font-display">Pulse Chat</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[var(--bg)] px-4 py-10 text-[var(--text)]">
+      <div className="w-full max-w-[440px] animate-slide-up">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <img src="/pulse-logo.png" alt="Pulse Chat" className="logo-img mb-5 h-[76px] w-[76px] object-contain" />
+          <h1 className="font-display text-[28px] font-bold tracking-tight text-[var(--text)]">Pulse Chat</h1>
+          <p className="mt-2 text-sm text-[var(--muted)]">
             {mode === 'signin' ? 'Welcome back' : 'Create your account'}
           </p>
         </div>
 
-        <div className="glass rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-800/50 p-6 sm:p-8">
+        <div className="glass p-6 sm:p-8">
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'signup' && (
               <Field label="Display Name">
@@ -121,7 +103,7 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
             </Field>
 
             {error && (
-              <div className="text-sm text-error-600 dark:text-error-400 bg-error-50 dark:bg-error-500/10 rounded-lg px-3 py-2 animate-fade-in">
+              <div className="rounded-xl border border-rose-400/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-200 animate-fade-in">
                 {error}
               </div>
             )}
@@ -129,21 +111,21 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-primary-500 hover:bg-primary-600 active:bg-primary-700 text-white font-medium rounded-xl px-4 py-3 transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+              className="btn-primary flex w-full items-center justify-center gap-2 px-4 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               {mode === 'signin' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
 
-          <div className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+          <div className="mt-6 text-center text-sm text-[var(--muted)]">
             {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
             <button
               onClick={() => {
                 setMode(mode === 'signin' ? 'signup' : 'signin')
                 setError(null)
               }}
-              className="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+              className="font-semibold text-[var(--acc)] transition-opacity hover:opacity-80"
             >
               {mode === 'signin' ? 'Sign up' : 'Sign in'}
             </button>
@@ -154,12 +136,12 @@ export default function AuthScreen({ theme, toggleTheme }: Props) {
   )
 }
 
-const inputClass = 'w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-3 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all'
+const inputClass = 'field w-full text-sm placeholder:text-[var(--muted)]'
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">{label}</label>
+      <label className="mb-2 block text-xs font-medium text-[var(--muted)]">{label}</label>
       {children}
     </div>
   )

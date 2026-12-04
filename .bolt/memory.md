@@ -8,10 +8,12 @@
 
 ## Brand personality & voice
 
-- Practical, task-driven tone; assistant is transparent about limits (e.g., build-only verification, audio mixing gap).
+- Practical, task-driven tone; assistant is transparent about limits (e.g., build-only verification, no visual browser testing available).
 
 ## Visual design & UX direction
 
+- **"Pulse" theme (UI-only restyle, in progress):** near-black background, animated dot-network backdrop (`DotBackground` rendered once at app root), Space Grotesk typography, glassmorphism cards, gradient primary buttons; tokens/classes supplied via `theme.css` and applied via `useTheme()` hook at root.
+- **Sign-in page (done):** centered layout; 76px logo (`logo-img`, /pulse-logo.png) above "Pulse Chat" title and "Welcome back" subtitle; 440px `.glass` card with `.field`-styled labelled Email/Password inputs, `.btn-primary` Sign in button, "Don't have an account? Sign up" link below.
 - **Call screen:** full-height layout; top bar with contact name + call timer/status; bottom bar with large controls.
 - **Self-view:** small draggable camera preview; "Camera off" placeholder.
 - **Group call grid:** tile per remote participant (name, initial-letter placeholder before video arrives, "Connecting…" badge while link forms); shows own tile plus N−1 remotes.
@@ -24,16 +26,19 @@
 ## Decisions, constraints & rationale
 
 - **Tech stack:** Vite + React.
+- **UI-only restyle constraint (active user directive):** no changes to backend, database, auth, or business logic; existing form handling (validation, loading, error, sign-in/sign-up flow) preserved exactly. Theme hook is separate from existing light/dark context and initialized at root without touching auth.
+- **Theme wiring:** `theme.css` imported in `index.css`; `DotBackground` mounted once at app root; `useTheme()` called at root.
 - **Full mesh implemented:** each answering participant connects directly to every other answerer — replaces the earlier single-peer limitation.
 - **Participant status architecture:** dedicated database table; each device reports its own status (ringing on incoming, answered on accept, declined on reject); callers subscribe for live updates; main chat view passes list into call screen.
 - **Data typing:** join query returned array shape breaking type cast; profiles fetched separately with plain shape and mapped in code.
 - **Call cleanup:** on end, streams stopped and WebRTC connections closed.
 - **Known limitation:** group *voice* calls play the first-connected peer most prominently until per-person audio mixing is added (offered to scope if user objects).
-- **Scope management:** bounded call-screen work prioritized over broader design refresh and long feature list.
+- **Scope management:** bounded call-screen work prioritized over broader design refresh; theme assets user-provided rather than designed from scratch.
 
 ## Open questions & assumptions
 
-- **Testing gap:** no assistant-side call testing; user asked to validate full mesh with 3 accounts (group video call, both others answer, confirm each sees both remote videos).
+- **Testing gap:** no assistant-side call testing; user asked to validate full mesh with 3 accounts (group video call, both others answer, confirm each sees both remote videos). Sign-in restyle verified by build only, not visually.
+- **Restyle scope:** only sign-in restyled so far — remaining screens (chat, call UI) presumably should adopt the Pulse theme; confirmation pending.
 - **Audio mixing:** whether the voice-call imbalance bothers the user enough to scope mixing work.
 - **Dropped call-screen features (still not built):** call-ended summary, call entries in chat history. (Flip camera and speaker toggle are now built.)
-- **Outstanding backlog:** design refresh and long feature list pending; next priority undecided.
+- **Outstanding backlog:** long feature list pending; restyle effort may supersede/absorb the earlier "design refresh" item.
