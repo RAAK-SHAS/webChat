@@ -28,7 +28,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [reactions, setReactions] = useState<MessageReaction[]>([])
   const userId = profile?.id
-  const { call, summary, participants, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary } = useCalls(userId)
+  const { call, summary, participants, remotePeers, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary } = useCalls(userId)
   const callActive = call !== null && call.state !== 'incoming' && call.state !== 'failed'
   const [showNewConv, setShowNewConv] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
