@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume2, MonitorUp, RotateCcw } from 'lucide-react'
 import Avatar from './Avatar'
 import type { CallMode, Profile } from '../types'
-import type { CallState, CallSummary } from '../hooks/useCalls'
+import type { CallState, CallSummary, CallParticipant } from '../hooks/useCalls'
 import { getSpeakerDevices, setSpeakerSink } from '../lib/webrtc'
 import { cn } from '../lib/utils'
 
@@ -24,6 +24,8 @@ interface Props {
   remoteStream: MediaStream | null
   error: string | null
   summary: CallSummary | null
+  participants: CallParticipant[]
+  isGroup: boolean
   onEnd: () => void
   onFlipCamera: () => void
   onToggleScreenShare: () => void
@@ -39,7 +41,7 @@ interface DragState {
 
 const controlButton = 'w-14 h-14 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
 
-export default function CallScreen({ mode, state, reconnecting, screenSharing, displayName, avatarProfile, localStream, remoteStream, error, summary, onEnd, onFlipCamera, onToggleScreenShare, onDismissSummary }: Props) {
+export default function CallScreen({ mode, state, reconnecting, screenSharing, displayName, avatarProfile, localStream, remoteStream, error, summary, participants, isGroup, onEnd, onFlipCamera, onToggleScreenShare, onDismissSummary }: Props) {
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const remoteAudioRef = useRef<HTMLAudioElement>(null)
@@ -113,6 +115,19 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
     dragRef.current = null
   }
 
+  const statusDot = (participant: CallParticipant) => participant.state === 'answered'
+    ? 'bg-success-500'
+    : participant.state === 'ringing'
+      ? 'bg-warning-400 animate-pulse'
+      : 'bg-gray-600'
+  const statusText = (participant: CallParticipant) => participant.state === 'answered'
+    ? 'Answered'
+    : participant.state === 'ringing'
+      ? 'Ringing…'
+      : participant.state === 'declined'
+        ? 'Declined'
+        : 'No answer'
+
   const showRemoteVideo = mode === 'video' && !!remoteStream
   const showSelfView = mode === 'video' && !!localStream
   const statusLabel = state === 'active'
@@ -174,6 +189,21 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
           </div>
         )}
       </div>
+
+      {isGroup && participants.length > 0 && (
+        <div className="shrink-0 mx-4 mb-3 rounded-2xl bg-white/5 border border-white/10 px-4 py-3 max-h-40 overflow-y-auto scrollbar-thin">
+          <p className="text-[11px] uppercase tracking-wide text-white/40 mb-2">Participants</p>
+          <ul className="space-y-2">
+            {participants.map(p => (
+              <li key={p.userId} className="flex items-center gap-2.5 text-sm">
+                <span className={cn('w-2 h-2 rounded-full shrink-0', statusDot(p))} aria-hidden />
+                <span className="flex-1 min-w-0 truncate">{p.displayName}</span>
+                <span className="text-xs text-white/50 shrink-0">{statusText(p)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="mx-4 mb-3 rounded-xl bg-error-500/20 border border-error-500/30 px-4 py-2.5 text-center">

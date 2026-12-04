@@ -28,7 +28,14 @@ export interface ActiveCall {
   screenSharing: boolean
 }
 
-interface CallSession {
+export interface CallParticipant {
+  userId: string
+  displayName: string
+  avatarUrl: string | null
+  state: 'ringing' | 'answered' | 'declined' | 'missed'
+}
+
+export interface CallSession {
   callId: string | null
   direction: 'outgoing' | 'incoming'
   mode: CallMode
@@ -64,8 +71,10 @@ async function insertCallMessage(conversationId: string, mode: CallMode, outcome
 export function useCalls(userId: string | undefined) {
   const [call, setCall] = useState<ActiveCall | null>(null)
   const [summary, setSummary] = useState<CallSummary | null>(null)
+  const [participants, setParticipants] = useState<CallParticipant[]>([])
   const sessionRef = useRef<CallSession | null>(null)
   const conversationIdRef = useRef<string | null>(null)
+  const callIdRef = useRef<string | null>(null)
 
   const isCurrent = (session: CallSession) => sessionRef.current === session
 
@@ -77,11 +86,49 @@ export function useCalls(userId: string | undefined) {
     const session = sessionRef.current
     sessionRef.current = null
     conversationIdRef.current = null
+    callIdRef.current = null
+    setParticipants([])
     if (session?.ringTimer) clearTimeout(session.ringTimer)
     session?.pc?.close()
     stopStream(session?.localStream ?? null)
     setCall(null)
   }, [])
+
+  const setParticipantState = useCallback(async (state: CallParticipant['state']) => {
+    const callId = callIdRef.current
+    if (!userId || !callId) return
+    const { error } = await supabase
+      .from('call_participants')
+      .upsert({ call_id: callId, user_id: userId, state, updated_at: new Date().toISOString() })
+    if (error) console.error('Error updating participant state:', error)
+  }, [userId])
+
+  const loadParticipants = useCallback(async (callId: string) => {
+    const { data } = await supabase
+      .from('call_participants')
+      .select('user_id, state')
+      .eq('call_id', callId)
+    if (!data) return
+
+    const userIds = data.map(p => p.user_id)
+    const { data: profileRows } = await supabase
+      .from('profiles')
+      .select('id, display_name, avatar_url')
+      .in('id', userIds)
+    const profileMap = new Map((profileRows || []).map(p => [p.id, p]))
+
+    setParticipants(data
+      .filter(p => p.user_id !== userId)
+      .map(p => {
+        const profile = profileMap.get(p.user_id)
+        return {
+          userId: p.user_id,
+          displayName: profile?.display_name || 'Unknown',
+          avatarUrl: profile?.avatar_url ?? null,
+          state: p.state as CallParticipant['state'],
+        }
+      }))
+  }, [userId])
 
   const finishCall = useCallback(async (status: CallOutcome) => {
     const session = sessionRef.current
@@ -164,6 +211,7 @@ export function useCalls(userId: string | undefined) {
         return
       }
       session.callId = data.id
+      callIdRef.current = data.id
       updateCall({ state: 'ringing' })
       session.ringTimer = setTimeout(() => { void finishCall('missed') }, RING_TIMEOUT_MS)
     } catch (e) {
@@ -190,8 +238,10 @@ export function useCalls(userId: string | undefined) {
     }
     sessionRef.current = session
     conversationIdRef.current = record.conversation_id
+    callIdRef.current = record.id
     session.ringTimer = setTimeout(() => { void finishCall('missed') }, RING_TIMEOUT_MS)
     setSummary(null)
+    void setParticipantState('ringing')
     setCall({ mode: record.mode, state: 'incoming', peer: null, label: '', error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
 
     void supabase
@@ -212,6 +262,7 @@ export function useCalls(userId: string | undefined) {
     session.ringTimer = null
     const callId = session.callId
     updateCall({ state: 'connecting' })
+    void setParticipantState('answered')
 
     try {
       const localStream = await acquireMedia(session.mode)
@@ -273,7 +324,10 @@ export function useCalls(userId: string | undefined) {
     teardown()
   }, [teardown, updateCall])
 
-  const rejectCall = useCallback(() => { void finishCall('rejected') }, [finishCall])
+  const rejectCall = useCallback(() => {
+    void setParticipantState('declined')
+    void finishCall('rejected')
+  }, [setParticipantState, finishCall])
   const endCall = useCallback(() => { void finishCall('ended') }, [finishCall])
 
   const dismissSummary = useCallback(() => setSummary(null), [])
@@ -323,8 +377,13 @@ export function useCalls(userId: string | undefined) {
 
   useEffect(() => {
     if (!userId) return
+    const callId = callIdRef.current
     const channel = supabase
-      .channel(`calls-${userId}`)
+      .channel(`call-participants-${userId}`)
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'call_participants' },
+        () => { if (callIdRef.current) void loadParticipants(callIdRef.current) }
+      )
       .on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'calls' },
         (payload) => {
@@ -341,8 +400,9 @@ export function useCalls(userId: string | undefined) {
       )
       .subscribe()
 
+    if (callId) void loadParticipants(callId)
     return () => { void supabase.removeChannel(channel) }
-  }, [userId, handleIncomingCall, handleCallUpdate])
+  }, [userId, handleIncomingCall, handleCallUpdate, loadParticipants])
 
-  return { call, summary, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary }
+  return { call, summary, participants, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary }
 }
