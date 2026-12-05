@@ -1,47 +1,32 @@
 import { useState, useRef, useEffect } from 'react'
 import { Reply, Pencil, Trash2, Smile, MoreVertical, Download, FileText, Check, CheckCheck, Clock, Phone, Video, PhoneMissed, Copy } from 'lucide-react'
 import type { DeliveryStatus, Message, MessageReaction, Profile } from '../types'
-import { cn, formatTime, formatFullTime } from '../lib/utils'
+import { cn, formatTime, formatFullTime, describeCall } from '../lib/utils'
 import Avatar from './Avatar'
 import EmojiPicker from './EmojiPicker'
 
-function formatCallDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
 function renderCallMessage(message: Message) {
-  let parsed: { mode?: string; outcome?: string; durationSeconds?: number } = {}
-  try { parsed = JSON.parse(message.content || '{}') } catch { /* ignore */ }
-  const mode = parsed.mode === 'video' ? 'video' : 'voice'
-  const outcome = parsed.outcome || 'ended'
-  const duration = parsed.durationSeconds ?? 0
+  const { mode, outcome, label } = describeCall(message.content)
 
   const icon = outcome === 'missed' ? <PhoneMissed className="w-4 h-4 text-error-500" />
-    : mode === 'video' ? <Video className="w-4 h-4 text-primary-500" />
-    : <Phone className="w-4 h-4 text-primary-500" />
-
-  const label = outcome === 'missed'
-    ? 'Missed call'
-    : outcome === 'rejected'
-      ? 'Call declined'
-      : `${mode === 'video' ? 'Video' : 'Voice'} call · ${formatCallDuration(duration)}`
+    : mode === 'video' ? <Video className="w-4 h-4 text-primary-400" />
+    : <Phone className="w-4 h-4 text-primary-400" />
 
   return (
-    <div className="flex items-center justify-center gap-1.5 py-1 text-xs text-gray-500 dark:text-gray-400">
-      {icon}
-      <span>{label}</span>
-      <span className="text-gray-400 dark:text-gray-500">·</span>
-      <span className="text-gray-400 dark:text-gray-500">{formatTime(message.created_at)}</span>
+    <div className="flex justify-center py-1">
+      <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--input)] px-3.5 py-1.5 text-xs text-[var(--muted)]">
+        {icon}
+        <span>{label}</span>
+        <span className="opacity-60">·</span>
+        <span className="opacity-80">{formatTime(message.created_at)}</span>
+      </div>
     </div>
   )
 }
 
 function HighlightedText({ text, highlight }: { text: string; highlight?: string }) {
   if (!highlight) return <>{text}</>
-  const escaped = highlight.replace(/[.*+?^${}()|[\]\\]/g, '\\interface Props {')
+  const escaped = highlight.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const parts = text.split(new RegExp(`(${escaped})`, 'ig'))
   return (
     <>
@@ -126,8 +111,8 @@ export default function MessageBubble({
   if (message.deleted_at) {
     return (
       <div className={cn('flex gap-2 max-w-3xl mx-auto px-2 py-0.5', isOwn ? 'flex-row-reverse' : 'flex-row')}>
-        <div className={cn('w-8 shrink-0', !showAvatar && 'opacity-0')}>
-          {showAvatar && sender && <Avatar profile={sender} size="sm" />}
+        <div className={cn('w-8 shrink-0', !showAvatar && 'opacity-0', isOwn && 'hidden')}>
+          {showAvatar && sender && !isOwn && <Avatar profile={sender} size="sm" />}
         </div>
         <div className={cn('flex flex-col', isOwn ? 'items-end' : 'items-start')}>
           <div className="bg-gray-100 dark:bg-gray-800 rounded-2xl px-4 py-2 text-xs text-gray-400 dark:text-gray-500 italic">
@@ -140,11 +125,11 @@ export default function MessageBubble({
 
   return (
     <div className={cn('flex gap-2 max-w-3xl mx-auto px-2 group', isOwn ? 'flex-row-reverse' : 'flex-row', showAvatar ? 'pt-2' : 'pt-0.5')}>
-      <div className={cn('w-8 shrink-0', !showAvatar && 'opacity-0')}>
-        {showAvatar && sender && <Avatar profile={sender} size="sm" />}
+      <div className={cn('w-8 shrink-0', !showAvatar && 'opacity-0', isOwn && 'hidden')}>
+        {showAvatar && sender && !isOwn && <Avatar profile={sender} size="sm" />}
       </div>
       <div className={cn('flex flex-col max-w-[75%]', isOwn ? 'items-end' : 'items-start')}>
-        {showAvatar && sender && (
+        {showAvatar && sender && !isOwn && (
           <span className={cn('text-xs font-medium text-gray-500 dark:text-gray-400 mb-0.5 px-1', isOwn && 'text-right')}>
             {isOwn ? 'You' : sender.display_name}
           </span>
@@ -167,10 +152,10 @@ export default function MessageBubble({
         <div className="relative">
           <div
             className={cn(
-              'rounded-2xl px-3.5 py-2 text-sm transition-all',
+              'px-3.5 py-2 text-sm transition-all',
               isOwn
-                ? 'bg-primary-500 text-white rounded-br-md'
-                : 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-bl-md',
+                ? 'bubble-out'
+                : 'bubble-in text-gray-100',
               message.type === 'image' && 'p-1',
             )}
           >

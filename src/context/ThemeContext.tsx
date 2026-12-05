@@ -10,11 +10,8 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined)
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem('chat-theme') as Theme | null
-    if (stored) return stored
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  })
+  // Pulse is a dark-only design now; colour themes live in hooks/useTheme.ts.
+  const [theme, setTheme] = useState<Theme>('dark')
 
   useEffect(() => {
     const root = document.documentElement

@@ -1,4 +1,3 @@
-import { MessageSquare } from 'lucide-react'
 import DotBackground from './components/DotBackground'
 import { useTheme as usePulseTheme } from './hooks/useTheme'
 import { useAuth } from './context/AuthContext'
@@ -14,11 +13,9 @@ export default function App() {
   let content
   if (loading) {
     content = (
-      <div className="flex items-center justify-center min-h-screen bg-gray-50 dark:bg-gray-950">
+      <div className="flex items-center justify-center min-h-screen">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-primary-500 flex items-center justify-center animate-pulse">
-            <MessageSquare className="w-6 h-6 text-white" />
-          </div>
+          <img src="/pulse-logo.png" alt="Pulse" className="logo-img h-14 w-14 object-contain animate-pulse" />
           <p className="text-sm text-gray-500 dark:text-gray-400">Loading...</p>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { Search, Plus, MessageSquare } from 'lucide-react'
 import type { ConversationWithDetails } from '../types'
-import { cn, formatTime } from '../lib/utils'
+import { cn, formatTime, describeCall } from '../lib/utils'
 import Avatar from './Avatar'
 
 interface Props {
@@ -49,6 +49,7 @@ export default function ConversationList({
   function getLastMessagePreview(conv: ConversationWithDetails): string {
     const msg = conv.last_message
     if (!msg || msg.deleted_at) return ''
+    if (msg.type === 'call') return describeCall(msg.content).label
     if (msg.type === 'image') return 'Photo'
     if (msg.type === 'file') return msg.file_name || 'File'
     return msg.content || ''
@@ -65,12 +66,12 @@ export default function ConversationList({
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search conversations..."
-            className="w-full bg-gray-100 dark:bg-gray-800 rounded-xl pl-9 pr-4 py-2.5 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all"
+            className="field w-full pl-9 pr-4 text-sm placeholder:text-[var(--muted)]"
           />
         </div>
         <button
           onClick={onNewConversation}
-          className="w-full mt-2 flex items-center justify-center gap-2 bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium rounded-xl py-2.5 transition-colors"
+          className="btn-primary mt-3 flex w-full items-center justify-center gap-2 px-4 text-sm"
         >
           <Plus className="w-4 h-4" />
           New Conversation
@@ -78,11 +79,11 @@ export default function ConversationList({
       </div>
 
       {/* List */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full px-6 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-3">
-              <MessageSquare className="w-7 h-7 text-gray-400" />
+            <div className="w-14 h-14 rounded-2xl bg-[var(--input)] border border-[var(--border)] flex items-center justify-center mb-3">
+              <MessageSquare className="w-7 h-7 text-[var(--muted)]" />
             </div>
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {search ? 'No conversations found' : 'No conversations yet'}
@@ -100,7 +101,7 @@ export default function ConversationList({
                   key={conv.id}
                   onClick={() => onSelect(conv.id)}
                   className={cn(
-                    'relative w-full flex items-center gap-3 px-3 py-3 hover:bg-gray-100 dark:hover:bg-gray-800/50 active:bg-gray-200/70 dark:active:bg-gray-800 transition-colors text-left rounded-xl mx-1',
+                    'relative w-[calc(100%-0.5rem)] flex items-center gap-3 px-3 py-3 min-h-[64px] hover:bg-gray-100 dark:hover:bg-gray-800/50 active:bg-gray-200/70 dark:active:bg-gray-800 transition-colors text-left rounded-xl mx-1',
                     selectedId === conv.id && 'bg-primary-50 dark:bg-primary-500/10 hover:bg-primary-50 dark:hover:bg-primary-500/10',
                   )}
                 >

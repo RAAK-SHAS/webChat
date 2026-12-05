@@ -45,7 +45,7 @@ export default function AuthScreen() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[var(--bg)] px-4 py-10 text-[var(--text)]">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-[var(--text)]">
       <div className="w-full max-w-[440px] animate-slide-up">
         <div className="mb-8 flex flex-col items-center text-center">
           <img src="/pulse-logo.png" alt="Pulse Chat" className="logo-img mb-5 h-[76px] w-[76px] object-contain" />

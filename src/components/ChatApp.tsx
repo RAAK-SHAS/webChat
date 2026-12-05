@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { Menu, Moon, Sun, LogOut, MessageSquare } from 'lucide-react'
+import { Menu, LogOut } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import type { Theme } from '../context/ThemeContext'
@@ -7,6 +7,7 @@ import type { CallMode, ConversationWithDetails, Profile, PublicProfile, Message
 import { supabase } from '../lib/supabase'
 import ConversationList from './ConversationList'
 import ChatWindow from './ChatWindow'
+import ThemePicker from './ThemePicker'
 import NewConversationModal from './NewConversationModal'
 import ProfileModal from './ProfileModal'
 import { useOnlineStatus } from '../hooks/useRealtime'
@@ -21,7 +22,7 @@ interface Props {
   toggleTheme: () => void
 }
 
-export default function ChatApp({ theme, toggleTheme }: Props) {
+export default function ChatApp(_props: Props) {
   const { profile, session, signOut } = useAuth()
   const { isOnline } = useOnlineStatus()
   const [conversations, setConversations] = useState<ConversationWithDetails[]>([])
@@ -435,28 +436,20 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
   }, [profile, session?.user.id, loadConversations, selectChat])
 
   return (
-    <div className="app-height flex bg-gray-50 dark:bg-gray-950 overflow-hidden">
+    <div className="app-height flex overflow-hidden lg:gap-3.5 lg:p-3.5">
       {/* Sidebar */}
       <div className={`${
         selectedId ? 'hidden lg:flex' : 'flex'
-      } w-full lg:w-96 shrink-0 flex-col border-r border-gray-200 dark:border-gray-800 glass`}>
+      } w-full lg:w-[360px] shrink-0 flex-col min-h-0 panel`}>
         <div className="flex flex-col h-full">
           {/* Header */}
           <div className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 border-b border-gray-200 dark:border-gray-800">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-primary-500 flex items-center justify-center">
-                <MessageSquare className="w-5 h-5 text-white" />
-              </div>
+              <img src="/pulse-logo.png" alt="Pulse" className="logo-img h-10 w-10 object-contain" />
               <h1 className="text-lg font-bold text-gray-900 dark:text-white font-display">Pulse</h1>
             </div>
             <div className="flex items-center gap-1">
-              <button
-                onClick={toggleTheme}
-                className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                aria-label="Toggle theme"
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
+              <ThemePicker />
               <button
                 onClick={() => setShowProfile(true)}
                 className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -491,7 +484,7 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
 
       {/* Chat area */}
       {selectedConv ? (
-        <div key={selectedConv.id} className="flex-1 flex flex-col min-w-0 animate-slide-in-right">
+        <div key={selectedConv.id} className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden panel animate-slide-in-right">
           <ChatWindow
             conversation={selectedConv}
             messages={messages}
@@ -514,18 +507,16 @@ export default function ChatApp({ theme, toggleTheme }: Props) {
           />
         </div>
       ) : (
-        <div className="hidden lg:flex flex-1 items-center justify-center bg-gray-50 dark:bg-gray-950">
+        <div className="hidden lg:flex flex-1 items-center justify-center panel">
           <div className="text-center max-w-sm px-6">
-            <div className="w-20 h-20 rounded-3xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4">
-              <MessageSquare className="w-10 h-10 text-gray-400 dark:text-gray-600" />
-            </div>
+            <img src="/pulse-logo.png" alt="" className="logo-img mx-auto mb-5 h-20 w-20 object-contain" />
             <h2 className="text-xl font-semibold text-gray-700 dark:text-gray-300 mb-2">No conversation selected</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
               Choose a conversation from the sidebar, or start a new one to begin chatting.
             </p>
             <button
               onClick={() => setShowNewConv(true)}
-              className="inline-flex items-center gap-2 bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl px-5 py-2.5 transition-colors"
+              className="btn-primary inline-flex items-center gap-2 px-6"
             >
               <Menu className="w-4 h-4" />
               Start a conversation

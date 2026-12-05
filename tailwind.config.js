@@ -5,10 +5,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: {
-          50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd',
-          400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8',
-          800: '#1e40af', 900: '#1e3a8a', 950: '#172554',
+        primary: Object.fromEntries(
+          [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(n => [n, `rgb(var(--p-${n}) / <alpha-value>)`]),
+        ),
+        gray: {
+          50: '#f4f6f8', 100: '#e8ecf5', 200: '#d3d8e6', 300: '#b8c0d0', 400: '#a7b0bb',
+          500: '#8b93a6', 600: '#4a4660', 700: '#2a2740', 800: '#1a1830', 900: '#0e0b1a', 950: '#020204',
         },
         accent: {
           50: '#ecfdf5', 100: '#d1fae5', 200: '#a7f3d0', 300: '#6ee7b7',
@@ -26,8 +28,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-        display: ['Sora', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['Space Grotesk', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Space Grotesk', 'system-ui', 'sans-serif'],
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
