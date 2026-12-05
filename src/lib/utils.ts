@@ -42,7 +42,7 @@ export function formatTime(dateStr: string): string {
   if (diffHours < 24 && date.getDate() === now.getDate()) {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   }
-  if (diffDays === 1) return 'yesterday'
+  if (diffDays <= 1) return 'yesterday'
   if (diffDays < 7) return `${diffDays}d`
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }

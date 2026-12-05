@@ -399,6 +399,9 @@ export default function ChatWindow({
           <div className="space-y-1 max-w-3xl mx-auto">
             {messages.map((msg, idx) => {
               const prevMsg = messages[idx - 1]
+              // both people's apps record the same call, so hide an identical call line that follows within a minute
+              if (msg.type === 'call' && prevMsg?.type === 'call' && prevMsg.content === msg.content &&
+                  Math.abs(new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime()) < 60000) return null
               const showAvatar = !prevMsg || prevMsg.sender_id !== msg.sender_id ||
                 (new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime() > 60000)
               const msgReactions = reactions.filter(r => r.message_id === msg.id)
@@ -479,7 +482,7 @@ export default function ChatWindow({
           <button
             type="button"
             onClick={() => { isAtBottomRef.current = true; setUnseenCount(0); setShowScrollBtn(false); scrollToBottom('smooth') }}
-            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium px-3.5 py-2 shadow-md transition-colors animate-slide-up"
+            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full shine text-sm font-medium px-3.5 py-2 animate-slide-up"
             aria-label={unseenCount > 0 ? `${unseenCount} new messages, scroll to latest` : 'Scroll to latest messages'}
           >
             <ArrowDown className="w-4 h-4" />
@@ -562,7 +565,7 @@ export default function ChatWindow({
       {showCallModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setShowCallModal(null)}>
           <div
-            className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center animate-scale-in"
+            className="modal rounded-3xl max-w-sm w-full p-6 text-center animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-16 h-16 rounded-2xl bg-primary-500/10 flex items-center justify-center mx-auto mb-4">
@@ -583,7 +586,7 @@ export default function ChatWindow({
               </button>
               <button
                 onClick={() => { onStartCall(showCallModal); setShowCallModal(null) }}
-                className="flex-1 bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl px-4 py-2.5 transition-colors"
+                className="flex-1 btn-primary font-medium rounded-xl px-4"
               >
                 Call
               </button>

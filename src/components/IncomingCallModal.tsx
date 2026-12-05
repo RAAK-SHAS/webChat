@@ -12,16 +12,17 @@ interface Props {
 export default function IncomingCallModal({ mode, caller, onAccept, onReject }: Props) {
   const name = caller?.display_name || 'Unknown caller'
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gradient-to-b from-gray-900 to-black animate-scale-in px-6">
+    <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gray-950/90 backdrop-blur-xl animate-scale-in px-6">
+      <div aria-hidden="true" className="call-glow pointer-events-none absolute inset-0 -z-10" />
       <div className="flex flex-col items-center text-center">
         {caller ? (
-          <Avatar profile={caller} size="xl" />
+          <div className="call-rings rounded-full"><Avatar profile={caller} size="xl" /></div>
         ) : (
           <div className="w-24 h-24 rounded-full bg-gray-700 flex items-center justify-center">
             <VideoIcon className="w-10 h-10 text-white/60" />
           </div>
         )}
-        <h2 className="mt-5 text-white text-xl font-semibold">{name}</h2>
+        <h2 className="mt-8 text-white text-2xl font-semibold">{name}</h2>
         <p className="mt-1 text-white/60 text-sm">
           Incoming {mode === 'video' ? 'video' : 'voice'} call...
         </p>
@@ -31,7 +32,7 @@ export default function IncomingCallModal({ mode, caller, onAccept, onReject }: 
         <div className="flex flex-col items-center gap-2">
           <button
             onClick={onReject}
-            className="w-16 h-16 rounded-full bg-error-500 hover:bg-error-600 text-white flex items-center justify-center transition-colors"
+            className="w-16 h-16 rounded-full btn-end hover:brightness-110 flex items-center justify-center transition-all"
             title="Reject"
             aria-label="Reject call"
           >
@@ -42,7 +43,7 @@ export default function IncomingCallModal({ mode, caller, onAccept, onReject }: 
         <div className="flex flex-col items-center gap-2">
           <button
             onClick={onAccept}
-            className="w-16 h-16 rounded-full bg-success-500 hover:bg-success-600 text-white flex items-center justify-center transition-colors animate-pulse-dot"
+            className="w-16 h-16 rounded-full btn-accept hover:brightness-110 flex items-center justify-center transition-all animate-pulse-dot"
             title="Accept"
             aria-label="Accept call"
           >
