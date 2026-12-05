@@ -9,8 +9,8 @@ function renderCallMessage(message: Message) {
   const { mode, outcome, label } = describeCall(message.content)
 
   const icon = outcome === 'missed' ? <PhoneMissed className="w-4 h-4 text-error-500" />
-    : mode === 'video' ? <Video className="w-4 h-4 text-primary-400" />
-    : <Phone className="w-4 h-4 text-primary-400" />
+    : mode === 'video' ? <Video className="w-4 h-4 text-[var(--acc)]" />
+    : <Phone className="w-4 h-4 text-[var(--acc)]" />
 
   return (
     <div className="flex justify-center py-1">
@@ -153,10 +153,11 @@ export default function MessageBubble({
           <div
             className={cn(
               'px-3.5 py-2 text-sm transition-all',
-              isOwn
-                ? 'bubble-out'
-                : 'bubble-in text-gray-100',
-              message.type === 'image' && 'p-1',
+              message.type === 'image'
+                ? 'bubble-img'
+                : isOwn
+                  ? 'bubble-out'
+                  : 'bubble-in text-gray-100',
             )}
           >
             {message.type === 'image' && message.file_url ? (

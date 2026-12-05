@@ -67,7 +67,7 @@ export default function DotBackground() {
 
           const alpha = proximity > 0
             ? 0.15 + proximity * 0.5
-            : 0.08 + Math.sin(time + col * 0.3 + row * 0.2) * 0.03
+            : 0.11 + Math.sin(time + col * 0.3 + row * 0.2) * 0.035
           const size = proximity > 0 ? 1.5 + proximity * 2 : 1.2
 
           ctx.beginPath()

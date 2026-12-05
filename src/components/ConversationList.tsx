@@ -102,7 +102,7 @@ export default function ConversationList({
                   onClick={() => onSelect(conv.id)}
                   className={cn(
                     'relative w-[calc(100%-0.5rem)] flex items-center gap-3 px-3 py-3 min-h-[64px] hover:bg-gray-100 dark:hover:bg-gray-800/50 active:bg-gray-200/70 dark:active:bg-gray-800 transition-colors text-left rounded-xl mx-1',
-                    selectedId === conv.id && 'bg-primary-50 dark:bg-primary-500/10 hover:bg-primary-50 dark:hover:bg-primary-500/10',
+                    selectedId === conv.id && 'conv-sel',
                   )}
                 >
                   {avatarProfile ? (

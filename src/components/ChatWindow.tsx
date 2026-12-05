@@ -479,7 +479,7 @@ export default function ChatWindow({
           <button
             type="button"
             onClick={() => { isAtBottomRef.current = true; setUnseenCount(0); setShowScrollBtn(false); scrollToBottom('smooth') }}
-            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium px-3.5 py-2 shadow-md transition-colors animate-slide-up"
+            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full shine text-sm font-medium px-3.5 py-2 animate-slide-up"
             aria-label={unseenCount > 0 ? `${unseenCount} new messages, scroll to latest` : 'Scroll to latest messages'}
           >
             <ArrowDown className="w-4 h-4" />

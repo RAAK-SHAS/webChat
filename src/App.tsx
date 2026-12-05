@@ -28,6 +28,8 @@ export default function App() {
 
   return (
     <>
+      <div className="aurora aurora-a" aria-hidden="true" />
+      <div className="aurora aurora-b" aria-hidden="true" />
       <DotBackground />
       <div className="relative z-10 min-h-full">{content}</div>
     </>
