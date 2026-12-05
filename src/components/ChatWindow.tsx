@@ -289,9 +289,9 @@ export default function ChatWindow({
   }, [search, messages])
 
   return (
-    <div className="flex flex-col h-full bg-gray-50 dark:bg-gray-950">
+    <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-gray-200 dark:border-gray-800 glass shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-gray-200 dark:border-gray-800 bar shrink-0">
         <button
           onClick={onBack}
           className="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -354,7 +354,7 @@ export default function ChatWindow({
 
       {/* Search bar */}
       {showSearch && (
-        <div className="px-3 sm:px-4 py-2 border-b border-gray-200 dark:border-gray-800 glass shrink-0 animate-slide-up">
+        <div className="px-3 sm:px-4 py-2 border-b border-gray-200 dark:border-gray-800 bar shrink-0 animate-slide-up">
           <div className="relative max-w-3xl mx-auto">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
@@ -383,7 +383,7 @@ export default function ChatWindow({
       )}
 
       {/* Messages */}
-      <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin px-3 sm:px-4 py-4 relative">
+      <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-thin px-3 sm:px-4 py-4 relative">
         {loading ? (
           <div className="flex items-center justify-center h-full">
             <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
@@ -474,7 +474,7 @@ export default function ChatWindow({
       )}
 
       {/* Input */}
-      <div className="px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 glass shrink-0 relative">
+      <div className="px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 bar shrink-0 relative">
         {showScrollBtn && (
           <button
             type="button"
@@ -508,7 +508,7 @@ export default function ChatWindow({
           <button
             onClick={() => imageInputRef.current?.click()}
             disabled={uploading}
-            className="p-2.5 rounded-xl text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
             title="Send image"
           >
             <ImageIcon className="w-5 h-5" />
@@ -516,14 +516,14 @@ export default function ChatWindow({
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            className="p-2.5 rounded-xl text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
             title="Send file"
           >
             <Paperclip className="w-5 h-5" />
           </button>
           <button
             onClick={() => setShowEmoji(!showEmoji)}
-            className="p-2.5 rounded-xl text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             title="Emoji"
           >
             <Smile className="w-5 h-5" />
@@ -538,7 +538,7 @@ export default function ChatWindow({
               onKeyDown={handleKeyDown}
               placeholder={uploading ? 'Uploading...' : 'Write something...'}
               aria-label="Message"
-              className="block w-full resize-none overflow-y-auto scrollbar-thin bg-gray-100 dark:bg-gray-800 rounded-xl px-4 py-2.5 text-sm leading-5 text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all"
+              className="block w-full resize-none overflow-y-auto scrollbar-thin bg-[var(--input)] border border-[var(--border)] rounded-[22px] px-4 py-3 text-sm leading-5 text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--acc)] focus:ring-4 focus:ring-primary-500/20 transition-all"
             />
           </div>
           <button
@@ -548,7 +548,7 @@ export default function ChatWindow({
             onClick={handleSend}
             aria-label="Send message"
             disabled={!input.trim() || uploading}
-            className="p-2.5 rounded-xl bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="btn-primary grid h-11 w-11 shrink-0 place-items-center rounded-full p-0 min-h-0 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-5 h-5" />
           </button>

@@ -1,87 +1,150 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react'
 
-/** Faint dot network that lights up around the pointer / finger. Put once at the app root. */
+/**
+ * Circuit-style particle grid. Dots drift in a slow wave, push away from the
+ * cursor / finger, and connect with thin lines near it.
+ * Colour follows the active theme (--dot-rgb). Mount once at the app root.
+ */
 export default function DotBackground() {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
-    const cv = ref.current!;
-    const ctx = cv.getContext('2d')!;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let w = 0, h = 0, raf = 0, mx = -999, my = -999, color = '#b36bff';
-    let pts: { x: number; y: number; r: number; ph: number }[] = [];
-    let links: [number, number][] = [];
+    const canvas = ref.current!
+    const ctx = canvas.getContext('2d')!
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const spacing = 40
+    const influence = 150
+    let width = 0, height = 0, cols = 0, rows = 0
+    let time = 0
+    let raf = 0
+    const mouse = { x: -1000, y: -1000, active: false }
+    let rgb = '179,107,255'
 
     const readColor = () => {
-      color = getComputedStyle(document.documentElement).getPropertyValue('--dot').trim() || color;
-    };
+      const v = getComputedStyle(document.documentElement).getPropertyValue('--dot-rgb').trim()
+      if (v) rgb = v.replace(/\s+/g, ',')
+    }
 
-    const build = () => {
-      const dpr = window.devicePixelRatio || 1;
-      w = window.innerWidth; h = window.innerHeight;
-      cv.width = w * dpr; cv.height = h * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      let s = 11; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-      const sp = w < 600 ? 52 : 58;
-      const cols = Math.ceil(w / sp) + 1, rows = Math.ceil(h / sp) + 1;
-      pts = []; links = [];
-      for (let r = 0; r < rows; r++)
-        for (let c = 0; c < cols; c++)
-          pts.push({ x: c * sp + (rnd() - 0.5) * 32, y: r * sp + (rnd() - 0.5) * 32,
-                     r: [1.5, 2, 2, 2.5, 3, 3.5][Math.floor(rnd() * 6)], ph: rnd() * 6.28 });
-      for (let r = 0; r < rows; r++)
-        for (let c = 0; c < cols; c++)
-          for (const [dr, dc] of [[0, 1], [1, 0], [1, 1]])
-            if (r + dr < rows && c + dc < cols && rnd() < 0.55)
-              links.push([r * cols + c, (r + dr) * cols + c + dc]);
-    };
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      width = window.innerWidth
+      height = window.innerHeight
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      cols = Math.ceil(width / spacing) + 1
+      rows = Math.ceil(height / spacing) + 1
+      if (reduce) draw()
+    }
 
-    const draw = (t: number) => {
-      ctx.clearRect(0, 0, w, h);
-      const R = w < 600 ? 150 : 250;
-      const near = (x: number, y: number) => Math.max(0, 1 - Math.hypot(x - mx, y - my) / R);
-      if (mx > -900) {
-        const g = ctx.createRadialGradient(mx, my, 0, mx, my, R * 1.2);
-        g.addColorStop(0, color + '33'); g.addColorStop(1, color + '00');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    function draw() {
+      if (!reduce) time += 0.003
+      ctx.clearRect(0, 0, width, height)
+      const mx = mouse.x
+      const my = mouse.y
+
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const baseX = col * spacing
+          const baseY = row * spacing
+          const wave = Math.sin(baseX * 0.008 + time) * Math.cos(baseY * 0.008 + time * 0.7) * 4
+
+          let x = baseX + wave
+          let y = baseY + wave * 0.6
+          const dx = x - mx
+          const dy = y - my
+          const dist = Math.sqrt(dx * dx + dy * dy)
+          let proximity = 0
+
+          if (mouse.active && dist < influence) {
+            proximity = 1 - dist / influence
+            const force = proximity * 25
+            const angle = Math.atan2(dy, dx)
+            x += Math.cos(angle) * force
+            y += Math.sin(angle) * force
+          }
+
+          const alpha = proximity > 0
+            ? 0.15 + proximity * 0.5
+            : 0.08 + Math.sin(time + col * 0.3 + row * 0.2) * 0.03
+          const size = proximity > 0 ? 1.5 + proximity * 2 : 1.2
+
+          ctx.beginPath()
+          ctx.arc(x, y, size, 0, Math.PI * 2)
+          ctx.fillStyle = `rgba(${rgb},${alpha})`
+          ctx.fill()
+
+          if (proximity > 0.2) {
+            ctx.strokeStyle = `rgba(${rgb},${proximity * 0.15})`
+            ctx.lineWidth = 0.5
+            if (col < cols - 1) {
+              ctx.beginPath()
+              ctx.moveTo(x, y)
+              ctx.lineTo((col + 1) * spacing + wave, baseY + wave * 0.6)
+              ctx.stroke()
+            }
+            if (row < rows - 1) {
+              ctx.beginPath()
+              ctx.moveTo(x, y)
+              ctx.lineTo(baseX + wave, (row + 1) * spacing + wave * 0.6)
+              ctx.stroke()
+            }
+          }
+        }
       }
-      ctx.strokeStyle = color; ctx.lineWidth = 1;
-      for (const [a, b] of links) {
-        const i = near(pts[a].x, pts[a].y);
-        ctx.globalAlpha = 0.02 + i * 0.3;
-        ctx.beginPath(); ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); ctx.stroke();
-      }
-      ctx.fillStyle = color;
-      for (const p of pts) {
-        const i = near(p.x, p.y);
-        const tw = reduce ? 1 : 0.65 + 0.35 * Math.sin(t / 900 + p.ph);
-        ctx.globalAlpha = 0.07 + 0.93 * i * tw;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + i * 0.4), 0, 6.283); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      if (!reduce) raf = requestAnimationFrame(draw);
-    };
+      if (!reduce) raf = requestAnimationFrame(draw)
+    }
 
-    const move = (e: PointerEvent) => { mx = e.clientX; my = e.clientY; if (reduce) draw(0); };
-    const leave = () => { mx = my = -999; if (reduce) draw(0); };
-    const resize = () => { build(); draw(0); };
+    const onMouseMove = (e: MouseEvent) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; if (reduce) draw() }
+    const onMouseOut = (e: MouseEvent) => { if (!e.relatedTarget) { mouse.active = false; if (reduce) draw() } }
+    const onTouch = (e: TouchEvent) => {
+      if (!e.touches.length) return
+      mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY; mouse.active = true
+    }
+    const onTouchEnd = () => { mouse.active = false }
+    const onVisibility = () => {
+      cancelAnimationFrame(raf)
+      if (!document.hidden && !reduce) raf = requestAnimationFrame(draw)
+    }
 
-    readColor(); build(); raf = requestAnimationFrame(draw);
-    const mo = new MutationObserver(() => { readColor(); if (reduce) draw(0); });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerleave', leave);
-    window.addEventListener('pointerup', leave);
-    window.addEventListener('resize', resize);
+    readColor()
+    resize()
+    if (!reduce) raf = requestAnimationFrame(draw)
+
+    const mo = new MutationObserver(() => { readColor(); if (reduce) draw() })
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+
+    window.addEventListener('resize', resize)
+    window.addEventListener('orientationchange', resize)
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseout', onMouseOut)
+    window.addEventListener('touchstart', onTouch, { passive: true })
+    window.addEventListener('touchmove', onTouch, { passive: true })
+    window.addEventListener('touchend', onTouchEnd, { passive: true })
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true })
+    document.addEventListener('visibilitychange', onVisibility)
+
     return () => {
-      cancelAnimationFrame(raf); mo.disconnect();
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerleave', leave);
-      window.removeEventListener('pointerup', leave);
-      window.removeEventListener('resize', resize);
-    };
-  }, []);
+      cancelAnimationFrame(raf)
+      mo.disconnect()
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('orientationchange', resize)
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseout', onMouseOut)
+      window.removeEventListener('touchstart', onTouch)
+      window.removeEventListener('touchmove', onTouch)
+      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchcancel', onTouchEnd)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
 
-  return <canvas ref={ref} aria-hidden="true"
-    style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 0 }} />;
+  return (
+    <canvas
+      ref={ref}
+      aria-hidden="true"
+      style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', display: 'block', pointerEvents: 'none', zIndex: 0 }}
+    />
+  )
 }

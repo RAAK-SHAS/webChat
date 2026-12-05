@@ -4,6 +4,31 @@ export function cn(...inputs: ClassValue[]) {
   return clsx(inputs)
 }
 
+export function formatCallDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+/** Turns the JSON stored in a call message into readable text. */
+export function describeCall(content: string | null | undefined): { mode: 'voice' | 'video'; outcome: string; label: string } {
+  let parsed: { mode?: string; outcome?: string; durationSeconds?: number } = {}
+  try { parsed = JSON.parse(content || '{}') } catch { /* ignore */ }
+  const mode = parsed.mode === 'video' ? 'video' : 'voice'
+  const outcome = parsed.outcome || 'ended'
+  const duration = parsed.durationSeconds ?? 0
+  const kind = mode === 'video' ? 'video call' : 'voice call'
+  const label = outcome === 'missed'
+    ? `Missed ${kind}`
+    : outcome === 'rejected'
+      ? 'Call declined'
+      : duration > 0
+        ? `${mode === 'video' ? 'Video' : 'Voice'} call · ${formatCallDuration(duration)}`
+        : 'Call ended'
+  return { mode, outcome, label }
+}
+
 export function formatTime(dateStr: string): string {
   const date = new Date(dateStr)
   const now = new Date()
