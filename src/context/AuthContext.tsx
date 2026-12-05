@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../types'
@@ -19,11 +19,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+  const loadedUserRef = useRef<string | null>(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
       if (session) {
+        loadedUserRef.current = session.user.id
         loadProfile(session.user.id)
       } else {
         setLoading(false)
@@ -33,10 +35,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session)
       if (session) {
-        (async () => {
-          await loadProfile(session.user.id)
-        })()
+        // token refreshes / tab focus fire this too: only load the profile once per user
+        if (loadedUserRef.current === session.user.id) return
+        loadedUserRef.current = session.user.id
+        void loadProfile(session.user.id)
       } else {
+        loadedUserRef.current = null
         setProfile(null)
         setLoading(false)
       }
@@ -77,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     if (profileError) {
+      await supabase.auth.signOut()
       if (profileError.message.includes('profiles_username_lower_key')) {
         return { error: 'That username is already taken' }
       }

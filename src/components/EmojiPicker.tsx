@@ -47,7 +47,7 @@ export default function EmojiPicker({ onSelect, onClose }: Props) {
   const categoryNames = Object.keys(EMOJI_CATEGORIES) as (keyof typeof EMOJI_CATEGORIES)[]
 
   return (
-    <div ref={ref} className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 w-72 overflow-hidden animate-slide-up">
+    <div ref={ref} className="modal rounded-2xl w-72 overflow-hidden animate-slide-up">
       <div className="flex border-b border-gray-200 dark:border-gray-700">
         {categoryNames.map((cat, i) => (
           <button

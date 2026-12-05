@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase'
 import ConversationList from './ConversationList'
 import ChatWindow from './ChatWindow'
 import ThemePicker from './ThemePicker'
+import CallSummaryModal from './CallSummaryModal'
 import NewConversationModal from './NewConversationModal'
 import ProfileModal from './ProfileModal'
 import { useOnlineStatus } from '../hooks/useRealtime'
@@ -81,8 +82,7 @@ export default function ChatApp(_props: Props) {
     }
 
     // Load last message for each conversation
-    const convsWithDetails: ConversationWithDetails[] = []
-    for (const conv of convs) {
+    const convsWithDetails: ConversationWithDetails[] = await Promise.all(convs.map(async conv => {
       const { data: lastMsg } = await supabase
         .from('messages')
         .select('*')
@@ -96,12 +96,12 @@ export default function ChatApp(_props: Props) {
         .map(m => profilesCache.current.get(m.user_id))
         .filter((p): p is Profile => p !== undefined) || []
 
-      convsWithDetails.push({
+      return {
         ...conv,
         members: convMembers,
         last_message: lastMsg as Message | null,
-      })
-    }
+      } as ConversationWithDetails
+    }))
 
     setConversations(convsWithDetails)
 
@@ -152,8 +152,10 @@ export default function ChatApp(_props: Props) {
     return () => { supabase.removeChannel(channel) }
   }, [profile, loadConversations])
 
-  // Load messages for selected conversation
+  // Load messages for selected conversation (ignore answers that arrive after you switched chats)
+  const messageRequestRef = useRef(0)
   const loadMessages = useCallback(async (convId: string) => {
+    const reqId = ++messageRequestRef.current
     setLoadingMessages(true)
     const { data: msgs } = await supabase
       .from('messages')
@@ -161,6 +163,7 @@ export default function ChatApp(_props: Props) {
       .eq('conversation_id', convId)
       .order('created_at', { ascending: true })
 
+    if (reqId !== messageRequestRef.current) return
     setMessages(msgs as Message[] || [])
 
     // Load reactions
@@ -169,6 +172,7 @@ export default function ChatApp(_props: Props) {
       .select('*')
       .in('message_id', (msgs || []).map(m => m.id))
 
+    if (reqId !== messageRequestRef.current) return
     setReactions(reacts as MessageReaction[] || [])
     setLoadingMessages(false)
   }, [])
@@ -185,6 +189,7 @@ export default function ChatApp(_props: Props) {
 
   useEffect(() => {
     if (!selectedId) {
+      messageRequestRef.current++
       setMessages([])
       setReactions([])
       setMemberReadStates(new Map())
@@ -526,14 +531,14 @@ export default function ChatApp(_props: Props) {
       )}
 
       {exitHint && (
-        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium px-4 py-2.5 shadow-lg animate-slide-up">
+        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] rounded-xl modal text-white text-sm font-medium px-4 py-2.5 shadow-lg animate-slide-up">
           Press back again to exit
         </div>
       )}
 
       {leaveCallPrompt && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
-          <div role="alertdialog" aria-labelledby="leave-call-title" className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 animate-scale-in">
+          <div role="alertdialog" aria-labelledby="leave-call-title" className="modal rounded-3xl max-w-sm w-full p-6 animate-scale-in">
             <h3 id="leave-call-title" className="text-base font-semibold text-gray-900 dark:text-white mb-1">End call?</h3>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">Going back will end your call with {call?.peer?.display_name || 'this person'}.</p>
             <div className="flex gap-2">
@@ -545,7 +550,7 @@ export default function ChatApp(_props: Props) {
               </button>
               <button
                 onClick={() => { dismissLeaveCall(); endCall() }}
-                className="flex-1 bg-error-500 hover:bg-error-600 text-white font-medium rounded-xl px-4 py-2.5 transition-colors"
+                className="flex-1 btn-end hover:brightness-110 font-medium rounded-xl px-4 py-2.5 transition-all"
               >
                 End call
               </button>
@@ -583,13 +588,22 @@ export default function ChatApp(_props: Props) {
           remoteStream={call.remoteStream}
           remotePeers={remotePeers}
           error={call.error}
-          summary={summary}
           participants={participants}
           isGroup={selectedConv?.type === 'group'}
           onEnd={endCall}
           onFlipCamera={flipCamera}
           onToggleScreenShare={toggleScreenShare}
-          onDismissSummary={dismissSummary}
+        />
+      )}
+
+      {summary && !call && (
+        <CallSummaryModal
+          summary={summary}
+          onClose={dismissSummary}
+          onCallBack={() => {
+            if (!summary.conversationId) return
+            void startCall(summary.conversationId, summary.peer, summary.mode, summary.label || summary.peer?.display_name || 'Unknown')
+          }}
         />
       )}
     </div>

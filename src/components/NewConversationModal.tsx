@@ -132,7 +132,7 @@ export default function NewConversationModal({ onClose, onCreate, currentUserId,
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
     >
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] flex flex-col animate-slide-up">
+      <div className="modal rounded-3xl w-full max-w-md max-h-[80vh] flex flex-col animate-slide-up">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-800">
           <h2 className="font-semibold text-gray-900 dark:text-white">New Conversation</h2>
@@ -206,7 +206,7 @@ export default function NewConversationModal({ onClose, onCreate, currentUserId,
           <button
             onClick={() => onCreate(selected, groupTitle || undefined)}
             disabled={selected.length === 0}
-            className="w-full bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl py-2.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full btn-primary font-medium rounded-xl py-2.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isGroup ? `Create Group (${selected.length})` : selected.length === 1 ? 'Start Chat' : 'Select a user'}
           </button>

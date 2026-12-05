@@ -14,6 +14,8 @@ export interface CallSummary {
   outcome: CallOutcome
   durationSeconds: number
   peer: Profile | null
+  conversationId?: string | null
+  label?: string | null
 }
 
 export interface CallParticipant {
@@ -141,6 +143,7 @@ export function useCalls(userId: string | undefined) {
     const convId = conversationIdRef.current
     const mode = session?.mode ?? 'voice'
     const peer = call?.peer ?? null
+    const label = call?.label ?? null
 
     const durationSeconds = session?.activeStartTime
       ? Math.max(0, Math.round((Date.now() - session.activeStartTime) / 1000))
@@ -152,11 +155,11 @@ export function useCalls(userId: string | undefined) {
     if (convId) await insertCallMessage(convId, mode, status, durationSeconds)
 
     if (status === 'ended' && durationSeconds > 0) {
-      setSummary({ mode, outcome: status, durationSeconds, peer })
+      setSummary({ mode, outcome: status, durationSeconds, peer, conversationId: convId, label })
     } else if (status === 'missed' || status === 'rejected') {
-      setSummary({ mode, outcome: status, durationSeconds: 0, peer })
+      setSummary({ mode, outcome: status, durationSeconds: 0, peer, conversationId: convId, label })
     }
-  }, [teardown, call?.peer])
+  }, [teardown, call?.peer, call?.label])
 
   const setParticipantState = useCallback(async (state: CallParticipant['state']) => {
     const callId = callIdRef.current

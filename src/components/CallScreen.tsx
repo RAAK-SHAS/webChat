@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume2, MonitorUp, RotateCcw } from 'lucide-react'
+import { PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume2, MonitorUp } from 'lucide-react'
 import Avatar from './Avatar'
 import type { CallMode, Profile } from '../types'
-import type { CallState, CallSummary, CallParticipant, RemotePeer } from '../hooks/useCalls'
+import type { CallState, CallParticipant, RemotePeer } from '../hooks/useCalls'
 import { getSpeakerDevices, setSpeakerSink } from '../lib/webrtc'
 import { cn } from '../lib/utils'
 
@@ -24,13 +24,11 @@ interface Props {
   remoteStream: MediaStream | null
   remotePeers: RemotePeer[]
   error: string | null
-  summary: CallSummary | null
   participants: CallParticipant[]
   isGroup: boolean
   onEnd: () => void
   onFlipCamera: () => void
   onToggleScreenShare: () => void
-  onDismissSummary: () => void
 }
 
 interface DragState {
@@ -40,9 +38,9 @@ interface DragState {
   offsetY: number
 }
 
-const controlButton = 'w-14 h-14 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
+const controlButton = 'w-14 h-14 rounded-full flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
 
-export default function CallScreen({ mode, state, reconnecting, screenSharing, displayName, avatarProfile, localStream, remoteStream, remotePeers, error, summary, participants, isGroup, onEnd, onFlipCamera, onToggleScreenShare, onDismissSummary }: Props) {
+export default function CallScreen({ mode, state, reconnecting, screenSharing, displayName, avatarProfile, localStream, remoteStream, remotePeers, error, participants, isGroup, onEnd, onFlipCamera, onToggleScreenShare }: Props) {
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const gridVideoRefs = useRef<Map<string, HTMLVideoElement>>(new Map())
   const featuredVideoRef = useRef<HTMLVideoElement>(null)
@@ -162,7 +160,8 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
         : 'Setting up the call…'
 
   return (
-    <div className="app-height fixed inset-0 z-50 flex flex-col bg-gray-950 text-white animate-scale-in">
+    <div className={cn('app-height fixed inset-0 z-50 flex flex-col text-white animate-scale-in', showRemoteVideo ? 'bg-gray-950' : 'bg-gray-950/85 backdrop-blur-xl')}>
+      <div aria-hidden="true" className="call-glow pointer-events-none absolute inset-0 -z-10" />
       <div className="shrink-0 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 text-center">
         <h2 className="text-base font-semibold truncate">{displayName}</h2>
         <p className={cn('text-sm tabular-nums', reconnecting ? 'text-warning-300' : 'text-white/60')}>{statusLabel}</p>
@@ -219,7 +218,9 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
 
         {!showRemoteVideo && (
           avatarProfile ? (
-            <Avatar profile={avatarProfile} size="xl" />
+            <div className={cn('rounded-full', state !== 'active' && 'call-rings')}>
+              <Avatar profile={avatarProfile} size="xl" />
+            </div>
           ) : (
             <div className="w-24 h-24 rounded-full bg-gray-800" />
           )
@@ -282,7 +283,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
               <button
                 onClick={toggleMute}
                 disabled={!localStream}
-                className={cn(controlButton, muted ? 'bg-white text-gray-900' : 'bg-white/15 text-white hover:bg-white/25')}
+                className={cn(controlButton, muted ? 'bg-white text-gray-900' : 'call-ctl text-white')}
                 title={muted ? 'Unmute' : 'Mute'}
                 aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
                 aria-pressed={muted}
@@ -294,7 +295,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
                 <button
                   onClick={toggleCamera}
                   disabled={!localStream}
-                  className={cn(controlButton, cameraOff ? 'bg-white text-gray-900' : 'bg-white/15 text-white hover:bg-white/25')}
+                  className={cn(controlButton, cameraOff ? 'bg-white text-gray-900' : 'call-ctl text-white')}
                   title={cameraOff ? 'Turn camera on' : 'Turn camera off'}
                   aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}
                   aria-pressed={cameraOff}
@@ -307,7 +308,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
                 <button
                   onClick={onFlipCamera}
                   disabled={!localStream}
-                  className={cn(controlButton, 'bg-white/15 text-white hover:bg-white/25')}
+                  className={cn(controlButton, 'call-ctl text-white')}
                   title="Flip camera"
                   aria-label="Flip camera"
                 >
@@ -318,7 +319,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
               {speakerAvailable && (
                 <button
                   onClick={toggleSpeaker}
-                  className={cn(controlButton, speakerOn ? 'bg-white text-gray-900' : 'bg-white/15 text-white hover:bg-white/25')}
+                  className={cn(controlButton, speakerOn ? 'bg-white text-gray-900' : 'call-ctl text-white')}
                   title={speakerOn ? 'Turn off speaker' : 'Turn on speaker'}
                   aria-label={speakerOn ? 'Turn off speaker' : 'Turn on speaker'}
                   aria-pressed={speakerOn}
@@ -331,7 +332,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
                 <button
                   onClick={onToggleScreenShare}
                   disabled={!localStream}
-                  className={cn(controlButton, screenSharing ? 'bg-white text-gray-900' : 'bg-white/15 text-white hover:bg-white/25')}
+                  className={cn(controlButton, screenSharing ? 'bg-white text-gray-900' : 'call-ctl text-white')}
                   title={screenSharing ? 'Stop screen share' : 'Share screen'}
                   aria-label={screenSharing ? 'Stop screen share' : 'Share screen'}
                   aria-pressed={screenSharing}
@@ -342,7 +343,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
 
               <button
                 onClick={onEnd}
-                className="w-16 h-16 rounded-full bg-error-500 hover:bg-error-600 text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="w-16 h-16 rounded-full btn-end hover:brightness-110 flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 title="End call"
                 aria-label="End call"
               >
@@ -354,53 +355,6 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
         </div>
       </div>
 
-      {summary && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/80 p-4">
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center animate-scale-in">
-            <div className={cn(
-              'w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4',
-              summary.outcome === 'ended' ? 'bg-primary-500/10' : 'bg-error-500/10'
-            )}>
-              {summary.mode === 'video' ? (
-                <Video className={cn('w-8 h-8', summary.outcome === 'ended' ? 'text-primary-600 dark:text-primary-400' : 'text-error-600 dark:text-error-400')} />
-              ) : (
-                <PhoneOff className={cn('w-8 h-8', summary.outcome === 'ended' ? 'text-primary-600 dark:text-primary-400' : 'text-error-600 dark:text-error-400')} />
-              )}
-            </div>
-            <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-1">
-              {summary.outcome === 'ended'
-                ? `${summary.mode === 'video' ? 'Video' : 'Voice'} call ended`
-                : summary.outcome === 'missed'
-                  ? 'Missed call'
-                  : 'Call declined'}
-            </h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">
-              {summary.outcome === 'ended'
-                ? `Duration: ${formatDuration(summary.durationSeconds)}`
-                : summary.peer?.display_name
-                  ? `${summary.peer.display_name} ${summary.outcome === 'missed' ? 'missed your call' : 'declined the call'}`
-                  : summary.outcome === 'missed' ? 'The call was not answered' : 'The call was declined'}
-            </p>
-            <div className="flex gap-2 justify-center">
-              {summary.outcome === 'ended' && summary.durationSeconds > 0 && (
-                <button
-                  onClick={onDismissSummary}
-                  className="inline-flex items-center gap-2 bg-primary-500 hover:bg-primary-600 text-white font-medium rounded-xl px-4 py-2.5 transition-colors"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  Call back
-                </button>
-              )}
-              <button
-                onClick={onDismissSummary}
-                className="bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium rounded-xl px-4 py-2.5 transition-colors"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
