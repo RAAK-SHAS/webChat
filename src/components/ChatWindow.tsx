@@ -3,6 +3,7 @@ import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon,
 import type { CallMode, ConversationWithDetails, DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { useAuth } from '../context/AuthContext'
 import { useTypingIndicator } from '../hooks/useRealtime'
+import { usePinToVisualBottom } from '../hooks/usePinToVisualBottom'
 import { cn, formatTime, formatFullTime, formatLastSeen } from '../lib/utils'
 import { supabase } from '../lib/supabase'
 import Avatar from './Avatar'
@@ -81,6 +82,8 @@ export default function ChatWindow({
   const imageInputRef = useRef<HTMLInputElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLDivElement>(null)
+  usePinToVisualBottom(composerRef)
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isAtBottomRef = useRef(true)
   const lastMessageCountRef = useRef(0)
@@ -477,7 +480,7 @@ export default function ChatWindow({
       )}
 
       {/* Input */}
-      <div className="px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 bar shrink-0 relative">
+      <div ref={composerRef} className="px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 bar shrink-0 relative">
         {showScrollBtn && (
           <button
             type="button"

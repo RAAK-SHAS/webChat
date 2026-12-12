@@ -65,3 +65,9 @@
   0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
   30% { transform: translateY(-4px); opacity: 1; }
 }
+
+/* iOS/Android browsers zoom the page when you focus a field with text smaller than 16px */
+@media (max-width: 1023px) {
+  input, textarea, select { font-size: 16px !important; }
+}
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
