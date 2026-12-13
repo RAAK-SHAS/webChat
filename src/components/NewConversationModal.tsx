@@ -137,8 +137,10 @@ export default function NewConversationModal({ onClose, onCreate, currentUserId,
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-800">
           <h2 className="font-semibold text-gray-900 dark:text-white">New Conversation</h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            aria-label="Close"
+            className="grid h-11 w-11 place-items-center rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -150,6 +152,7 @@ export default function NewConversationModal({ onClose, onCreate, currentUserId,
             {isGroup && (
               <input
                 type="text"
+                aria-label="Group name"
                 value={groupTitle}
                 onChange={e => setGroupTitle(e.target.value)}
                 placeholder="Group name (optional)"
@@ -180,6 +183,7 @@ export default function NewConversationModal({ onClose, onCreate, currentUserId,
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               type="text"
+              aria-label="Find people by exact username"
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="Exact username, e.g. @alex_42"

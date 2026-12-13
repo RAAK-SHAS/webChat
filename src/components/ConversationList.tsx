@@ -62,7 +62,8 @@ export default function ConversationList({
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search conversations"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search conversations..."
