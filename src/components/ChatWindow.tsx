@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
-import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, FileText, Download, ArrowDown, Check, CheckCheck, Search } from 'lucide-react'
+import { ArrowLeft, Phone, Video, Send, Paperclip, Smile, X, Image as ImageIcon, ArrowDown, Search, ChevronUp, ChevronDown, Plus, Loader2 } from 'lucide-react'
 import type { CallMode, ConversationWithDetails, DeliveryStatus, Message, MessageReaction, Profile } from '../types'
 import { useAuth } from '../context/AuthContext'
 import { useTypingIndicator } from '../hooks/useRealtime'
 import { usePinToVisualBottom } from '../hooks/usePinToVisualBottom'
-import { cn, formatTime, formatFullTime, formatLastSeen } from '../lib/utils'
+import { cn, formatLastSeen } from '../lib/utils'
 import { supabase } from '../lib/supabase'
 import Avatar from './Avatar'
 import MessageBubble from './MessageBubble'
@@ -77,6 +77,11 @@ export default function ChatWindow({
   const [showCallModal, setShowCallModal] = useState<null | 'voice' | 'video'>(null)
   const [search, setSearch] = useState('')
   const [showSearch, setShowSearch] = useState(false)
+  const [matchIdx, setMatchIdx] = useState(0)
+  const [attachOpen, setAttachOpen] = useState(false)
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const attachRef = useRef<HTMLDivElement>(null)
+  const jumpedForRef = useRef<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -134,16 +139,35 @@ export default function ChatWindow({
     setUnseenCount(0)
   }, [conversation.id])
 
-  // Jump to bottom as soon as messages arrive for this conversation
+  // Jump to the newest message once, when a conversation opens. (It used to run on every new message,
+  // which yanked you to the bottom while you were reading older ones.)
   useEffect(() => {
     if (loading || messages.length === 0) return
+    if (jumpedForRef.current === conversation.id) return
+    jumpedForRef.current = conversation.id
     isAtBottomRef.current = true
     // Run after paint so layout is complete
-    const raf1 = requestAnimationFrame(() => scrollToBottom('auto'))
-    const raf2 = requestAnimationFrame(() => scrollToBottom('auto'))
-    const t = setTimeout(() => scrollToBottom('auto'), 50)
-    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); clearTimeout(t) }
+    requestAnimationFrame(() => scrollToBottom('auto'))
+    requestAnimationFrame(() => scrollToBottom('auto'))
+    setTimeout(() => scrollToBottom('auto'), 50)
   }, [conversation.id, loading, messages.length, scrollToBottom])
+
+  // close the + menu on outside tap / Escape
+  useEffect(() => {
+    if (!attachOpen) return
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (attachRef.current && !attachRef.current.contains(e.target as Node)) setAttachOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setAttachOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('touchstart', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [attachOpen])
 
   // Auto-scroll on new messages only when already near bottom
   useEffect(() => {
@@ -216,26 +240,34 @@ export default function ChatWindow({
       handleSend()
     }
     if (e.key === 'Escape') {
-      setEditingMessage(null)
-      setReplyTo(null)
-      setInput('')
+      if (editingMessage) { setEditingMessage(null); setInput('') }
+      else if (replyTo) setReplyTo(null)
     }
   }
 
   function handleReply(msg: Message) {
     setReplyTo(msg)
     setEditingMessage(null)
+    // focus right away (inside the tap/swipe) so phones open the keyboard
+    inputRef.current?.focus({ preventScroll: true })
   }
 
   function handleEdit(msg: Message) {
     setEditingMessage(msg)
     setInput(msg.content || '')
     setReplyTo(null)
+    const el = inputRef.current
+    if (el) {
+      el.focus({ preventScroll: true })
+      const end = (msg.content || '').length
+      setTimeout(() => el.setSelectionRange(end, end), 0)
+    }
   }
 
   async function handleFileUpload(file: File, isImage: boolean) {
     if (!profile) return
     setUploading(true)
+    setAttachError(null)
     const ext = file.name.split('.').pop()
     const fileName = `${profile.id}/${Date.now()}.${ext}`
     const { error: uploadError } = await supabase.storage
@@ -244,6 +276,7 @@ export default function ChatWindow({
 
     if (uploadError) {
       console.error('Upload error:', uploadError)
+      setAttachError('Could not upload that file. Check your connection and try again.')
       setUploading(false)
       return
     }
@@ -278,6 +311,7 @@ export default function ChatWindow({
   function handleEmojiSelect(emoji: string) {
     setInput(prev => prev + emoji)
     setShowEmoji(false)
+    inputRef.current?.focus({ preventScroll: true })
   }
 
   const replyToMessage = useMemo(() => {
@@ -285,11 +319,51 @@ export default function ChatWindow({
     return messages.find(m => m.id === replyTo.id) || null
   }, [replyTo, messages])
 
-  const matchedIds = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return null
-    return new Set(messages.filter(m => m.type !== 'call' && !m.deleted_at && m.content?.toLowerCase().includes(q)).map(m => m.id))
-  }, [search, messages])
+  const query = search.trim().toLowerCase()
+  const matchList = useMemo(() => {
+    if (!query) return [] as string[]
+    return messages.filter(m => m.type !== 'call' && !m.deleted_at && m.content?.toLowerCase().includes(query)).map(m => m.id)
+  }, [query, messages])
+  const matchedIds = useMemo(() => (query ? new Set(matchList) : null), [query, matchList])
+  const activeMatchIdx = matchList.length ? Math.min(matchIdx, matchList.length - 1) : -1
+  const activeMatchId = activeMatchIdx >= 0 ? matchList[activeMatchIdx] : null
+
+  // a new search starts at the newest match
+  useEffect(() => { setMatchIdx(Math.max(matchList.length - 1, 0)) }, [query]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jumpToMessage = useCallback((id: string, flash = false) => {
+    const el = messagesContainerRef.current?.querySelector<HTMLElement>(`[data-msg-id="${id}"]`)
+    if (!el) return
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+    if (flash) {
+      el.classList.remove('msg-flash')
+      void el.offsetWidth
+      el.classList.add('msg-flash')
+      setTimeout(() => el.classList.remove('msg-flash'), 1800)
+    }
+  }, [])
+
+  // scroll to whichever match is selected
+  useEffect(() => {
+    if (showSearch && activeMatchId) jumpToMessage(activeMatchId)
+  }, [activeMatchId, showSearch, jumpToMessage])
+
+  function stepMatch(dir: 1 | -1) {
+    if (matchList.length === 0) return
+    setMatchIdx((activeMatchIdx + dir + matchList.length) % matchList.length)
+  }
+
+  function closeSearch() {
+    setSearch('')
+    setShowSearch(false)
+  }
+
+  function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing) return
+    if (e.key === 'Enter') { e.preventDefault(); stepMatch(e.shiftKey ? 1 : -1) }
+    if (e.key === 'Escape') closeSearch()
+  }
 
   return (
     <div className="flex flex-col h-full">
@@ -297,7 +371,7 @@ export default function ChatWindow({
       <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-gray-200 dark:border-gray-800 bar shrink-0">
         <button
           onClick={onBack}
-          className="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+          className="grid h-11 w-11 -ml-2 shrink-0 place-items-center rounded-full text-gray-400 hover:bg-white/10 hover:text-white transition-colors"
           title="Back to conversations"
           aria-label="Back to conversations"
         >
@@ -331,24 +405,27 @@ export default function ChatWindow({
         </div>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => { setShowSearch(s => !s); setSearch('') }}
-            className={cn('p-2 rounded-lg transition-colors', showSearch ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10' : 'text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800')}
+            onClick={() => { if (showSearch) closeSearch(); else setShowSearch(true) }}
+            className={cn('grid h-11 w-11 place-items-center rounded-full transition-colors', showSearch ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10' : 'text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800')}
             title="Search in conversation"
             aria-label="Search in conversation"
+            aria-expanded={showSearch}
           >
             <Search className="w-5 h-5" />
           </button>
           <button
             onClick={() => setShowCallModal('voice')}
-            className="p-2 rounded-lg text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="grid h-11 w-11 place-items-center rounded-full text-gray-400 hover:text-primary-400 hover:bg-white/10 transition-colors"
             title="Voice call"
+            aria-label="Start a voice call"
           >
             <Phone className="w-5 h-5" />
           </button>
           <button
             onClick={() => setShowCallModal('video')}
-            className="p-2 rounded-lg text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="grid h-11 w-11 place-items-center rounded-full text-gray-400 hover:text-primary-400 hover:bg-white/10 transition-colors"
             title="Video call"
+            aria-label="Start a video call"
           >
             <Video className="w-5 h-5" />
           </button>
@@ -357,36 +434,59 @@ export default function ChatWindow({
 
       {/* Search bar */}
       {showSearch && (
-        <div className="px-3 sm:px-4 py-2 border-b border-gray-200 dark:border-gray-800 bar shrink-0 animate-slide-up">
-          <div className="relative max-w-3xl mx-auto">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search in this conversation..."
-              aria-label="Search in this conversation"
-              autoFocus
-              className="w-full bg-gray-100 dark:bg-gray-800 rounded-xl pl-9 pr-9 py-2 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all"
-            />
+        <div role="search" className="px-3 sm:px-4 py-2 border-b border-gray-200 dark:border-gray-800 bar shrink-0 animate-slide-up">
+          <div className="flex items-center gap-1 max-w-3xl mx-auto">
+            <div className="relative flex-1 min-w-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+              <input
+                type="text"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Search in this conversation"
+                aria-label="Search in this conversation"
+                autoFocus
+                className="field h-11 w-full pl-9 pr-3 text-sm"
+              />
+            </div>
+            <p aria-live="polite" className="min-w-[4.25rem] shrink-0 text-center text-xs tabular-nums text-gray-400">
+              {query ? (matchList.length ? `${activeMatchIdx + 1} of ${matchList.length}` : 'No results') : ''}
+            </p>
             <button
-              onClick={() => { setSearch(''); setShowSearch(false) }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-              aria-label="Close search"
+              type="button"
+              onClick={() => stepMatch(-1)}
+              disabled={matchList.length < 2}
+              aria-label="Previous match (older)"
+              title="Previous match (older)"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-300 hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
             >
-              <X className="w-4 h-4" />
+              <ChevronUp className="h-5 w-5" />
             </button>
-            {search.trim() && (
-              <p className="absolute right-11 top-1/2 -translate-y-1/2 text-xs text-gray-400 tabular-nums pointer-events-none">
-                {matchedIds?.size || 0}
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={() => stepMatch(1)}
+              disabled={matchList.length < 2}
+              aria-label="Next match (newer)"
+              title="Next match (newer)"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-300 hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronDown className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={closeSearch}
+              aria-label="Close search"
+              title="Close search"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
         </div>
       )}
 
       {/* Messages */}
-      <div ref={messagesContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-thin px-3 sm:px-4 py-4 relative">
+      <div ref={messagesContainerRef} onScroll={handleScroll} role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages" tabIndex={0} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-thin px-3 sm:px-4 py-4 relative focus-visible:outline-offset-[-2px]">
         {loading ? (
           <div className="flex items-center justify-center h-full">
             <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
@@ -414,7 +514,7 @@ export default function ChatWindow({
               const dateLabel = formatDateLabel(msg.created_at)
 
               return (
-                <div key={msg.id}>
+                <div key={msg.id} data-msg-id={msg.id}>
                   {showDateDivider && (
                     <div className="flex items-center justify-center my-3">
                       <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-full px-3 py-1">
@@ -426,6 +526,8 @@ export default function ChatWindow({
                     message={msg}
                     sender={sender}
                     isOwn={msg.sender_id === currentUserId}
+                    currentUserId={currentUserId}
+                    replySenderName={replyMsg ? (replyMsg.sender_id === currentUserId ? 'You' : members.find(m => m.id === replyMsg.sender_id)?.display_name || 'Someone') : undefined}
                     showAvatar={showAvatar}
                     reactions={msgReactions}
                     replyTo={replyMsg}
@@ -436,6 +538,8 @@ export default function ChatWindow({
                     onToggleReaction={(emoji) => onToggleReaction(msg.id, emoji)}
                     onImageClick={(url) => setViewerImage(url)}
                     highlight={matchedIds?.has(msg.id) ? search.trim() : undefined}
+                    isActiveMatch={msg.id === activeMatchId}
+                    onJumpToReply={replyMsg ? () => jumpToMessage(replyMsg.id, true) : undefined}
                   />
                 </div>
               )
@@ -458,23 +562,26 @@ export default function ChatWindow({
             </p>
           </div>
           <button
-            onClick={() => { setReplyTo(null); setEditingMessage(null); setInput('') }}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+            onClick={() => { if (editingMessage) setInput(''); setReplyTo(null); setEditingMessage(null) }}
+            aria-label={editingMessage ? 'Cancel editing' : 'Cancel reply'}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-gray-400 hover:bg-white/10 hover:text-white transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Send error banner */}
-      {sendMessageError && (
-        <div className="px-4 py-2 bg-error-50 dark:bg-error-500/10 border-t border-error-200 dark:border-error-500/20 flex items-center gap-2 animate-slide-up">
-          <p className="flex-1 text-xs text-error-600 dark:text-error-400">{sendMessageError}</p>
+      {/* Send / upload error banner */}
+      {(attachError || sendMessageError) && (
+        <div role="alert" className="px-4 py-2 bg-error-500/10 border-t border-error-500/20 flex items-center gap-2 animate-slide-up">
+          <p className="flex-1 text-sm text-error-400">{attachError || sendMessageError}</p>
           <button
-            onClick={() => onDismissSendError?.()}
-            className="p-1 rounded text-error-400 hover:text-error-600 dark:hover:text-error-300"
+            type="button"
+            onClick={() => { setAttachError(null); onDismissSendError?.() }}
+            aria-label="Dismiss error"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-error-400 hover:bg-white/10"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -485,7 +592,7 @@ export default function ChatWindow({
           <button
             type="button"
             onClick={() => { isAtBottomRef.current = true; setUnseenCount(0); setShowScrollBtn(false); scrollToBottom('smooth') }}
-            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full shine text-sm font-medium px-3.5 py-2 animate-slide-up"
+            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1.5 rounded-full shine text-sm font-medium px-3.5 py-2.5 animate-slide-up"
             aria-label={unseenCount > 0 ? `${unseenCount} new messages, scroll to latest` : 'Scroll to latest messages'}
           >
             <ArrowDown className="w-4 h-4" />
@@ -493,48 +600,55 @@ export default function ChatWindow({
           </button>
         )}
         {showEmoji && (
-          <div className="absolute bottom-full left-4 mb-2 z-50">
+          <div className="absolute bottom-full right-3 sm:right-4 mb-2 z-50">
             <EmojiPicker onSelect={handleEmojiSelect} onClose={() => setShowEmoji(false)} />
           </div>
         )}
-        <div className="flex items-end gap-1 sm:gap-2 max-w-3xl mx-auto">
-          <input
-            ref={fileInputRef}
-            type="file"
-            onChange={onFileInputChange}
-            className="hidden"
-          />
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/*"
-            onChange={onImageInputChange}
-            className="hidden"
-          />
-          <button
-            onClick={() => imageInputRef.current?.click()}
-            disabled={uploading}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
-            title="Send image"
-          >
-            <ImageIcon className="w-5 h-5" />
-          </button>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
-            title="Send file"
-          >
-            <Paperclip className="w-5 h-5" />
-          </button>
-          <button
-            onClick={() => setShowEmoji(!showEmoji)}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            title="Emoji"
-          >
-            <Smile className="w-5 h-5" />
-          </button>
-          <div className="flex-1 min-w-0">
+        <input ref={fileInputRef} type="file" onChange={onFileInputChange} className="hidden" tabIndex={-1} aria-hidden="true" />
+        <input ref={imageInputRef} type="file" accept="image/*" onChange={onImageInputChange} className="hidden" tabIndex={-1} aria-hidden="true" />
+        <p id="composer-hint" className="sr-only">On a computer, press Enter to send, or Shift and Enter for a new line.</p>
+        <div role="status" aria-live="polite" className="sr-only">{uploading ? 'Uploading file' : ''}</div>
+
+        <div className="flex items-end gap-2 max-w-3xl mx-auto">
+          {/* + opens Photo / File */}
+          <div ref={attachRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setAttachOpen(o => !o)}
+              disabled={uploading}
+              aria-label={attachOpen ? 'Close attachment menu' : 'Attach a photo or file'}
+              aria-haspopup="menu"
+              aria-expanded={attachOpen}
+              className="grid h-11 w-11 place-items-center rounded-full border border-[var(--border)] bg-[var(--input)] text-gray-300 transition-colors hover:text-white disabled:opacity-60"
+            >
+              {uploading
+                ? <Loader2 className="h-5 w-5 animate-spin" />
+                : <Plus className={cn('h-5 w-5 transition-transform duration-200', attachOpen && 'rotate-45')} />}
+            </button>
+            {attachOpen && (
+              <div role="menu" aria-label="Attach" className="modal absolute bottom-full left-0 mb-2 w-56 rounded-2xl p-1.5 animate-scale-in">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setAttachOpen(false); imageInputRef.current?.click() }}
+                  className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-gray-100 transition-colors hover:bg-white/10"
+                >
+                  <ImageIcon className="h-5 w-5 text-[var(--acc)]" /> Photo / Image
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setAttachOpen(false); fileInputRef.current?.click() }}
+                  className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-gray-100 transition-colors hover:bg-white/10"
+                >
+                  <Paperclip className="h-5 w-5 text-[var(--acc)]" /> File / Document
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* the text box, with the emoji button inside it */}
+          <div className="relative min-w-0 flex-1">
             <textarea
               ref={inputRef}
               rows={1}
@@ -544,19 +658,31 @@ export default function ChatWindow({
               onKeyDown={handleKeyDown}
               placeholder={uploading ? 'Uploading...' : 'Write something...'}
               aria-label="Message"
-              className="block w-full resize-none overflow-y-auto scrollbar-thin bg-[var(--input)] border border-[var(--border)] rounded-[22px] px-4 py-3 text-sm leading-5 text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--acc)] focus:ring-4 focus:ring-primary-500/20 transition-all"
+              aria-describedby="composer-hint"
+              className="block w-full resize-none overflow-y-auto scrollbar-thin bg-[var(--input)] border border-[var(--border)] rounded-[22px] pl-4 pr-12 py-3 text-sm leading-5 text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--acc)] focus:ring-4 focus:ring-primary-500/20 transition-all"
             />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setShowEmoji(v => !v)}
+              aria-label="Add emoji"
+              aria-expanded={showEmoji}
+              className="absolute bottom-0.5 right-1 grid h-10 w-10 place-items-center rounded-full text-gray-400 transition-colors hover:text-[var(--acc)]"
+            >
+              <Smile className="h-5 w-5" />
+            </button>
           </div>
+
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) => e.preventDefault()}
             onClick={handleSend}
-            aria-label="Send message"
+            aria-label={editingMessage ? 'Save edited message' : 'Send message'}
             disabled={!input.trim() || uploading}
             className="btn-primary grid h-11 w-11 shrink-0 place-items-center rounded-full p-0 min-h-0 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Send className="w-5 h-5" />
+            <Send className="h-5 w-5" />
           </button>
         </div>
       </div>

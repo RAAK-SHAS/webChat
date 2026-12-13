@@ -128,8 +128,10 @@ export default function ProfileModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-800">
           <h2 className="font-semibold text-gray-900 dark:text-white">Your Profile</h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            aria-label="Close"
+            className="grid h-11 w-11 place-items-center rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -162,6 +164,7 @@ export default function ProfileModal({ onClose }: { onClose: () => void }) {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">Display Name</label>
             <input
               type="text"
+              aria-label="Display name"
               value={displayName}
               onChange={e => setDisplayName(e.target.value)}
               className="w-full bg-gray-100 dark:bg-gray-800 rounded-xl px-4 py-2.5 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all"
@@ -175,6 +178,7 @@ export default function ProfileModal({ onClose }: { onClose: () => void }) {
               <span className="text-sm text-gray-500 dark:text-gray-400 mr-0.5">@</span>
               <input
                 type="text"
+                aria-label="Username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
                 maxLength={20}
