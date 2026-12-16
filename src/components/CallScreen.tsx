@@ -13,6 +13,18 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
+/** Plays one remote person's sound. Voice calls have no <video>, so without this nothing would be heard. */
+function RemoteAudio({ stream, register }: { stream: MediaStream; register: (el: HTMLAudioElement | null) => void }) {
+  const ref = useRef<HTMLAudioElement | null>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.srcObject = stream
+    el.play().catch(() => {})
+  }, [stream])
+  return <audio ref={(el) => { ref.current = el; register(el) }} autoPlay />
+}
+
 interface Props {
   mode: CallMode
   state: CallState
@@ -44,7 +56,12 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const gridVideoRefs = useRef<Map<string, HTMLVideoElement>>(new Map())
   const featuredVideoRef = useRef<HTMLVideoElement>(null)
-  const remoteAudioRef = useRef<HTMLAudioElement>(null)
+  const audioEls = useRef<Set<HTMLAudioElement>>(new Set())
+  const stageRef = useRef<HTMLDivElement>(null)
+  const pipRef = useRef<HTMLDivElement>(null)
+  const [pipDragging, setPipDragging] = useState(false)
+  // what to show/play for a one-to-one call (the hook's remoteStream, or the first person who has media)
+  const primaryStream = remoteStream ?? remotePeers.find(p => p.stream)?.stream ?? null
   const dragRef = useRef<DragState | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const [muted, setMuted] = useState(false)
@@ -54,18 +71,19 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
   const [speakerAvailable, setSpeakerAvailable] = useState(false)
 
   useEffect(() => {
-    if (localVideoRef.current) localVideoRef.current.srcObject = localStream
-  }, [localStream, mode, cameraOff])
+    const el = localVideoRef.current
+    if (el) { el.srcObject = localStream; el.play().catch(() => {}) }
+  }, [localStream, mode, cameraOff, screenSharing])
 
   useEffect(() => {
-    const el = mode === 'video' ? featuredVideoRef.current : remoteAudioRef.current
-    if (el) el.srcObject = remoteStream
-  }, [remoteStream, mode])
+    const el = featuredVideoRef.current
+    if (el && mode === 'video') { el.srcObject = primaryStream; el.play().catch(() => {}) }
+  }, [primaryStream, mode])
 
   useEffect(() => {
     gridVideoRefs.current.forEach((el, uid) => {
       const peer = remotePeers.find(p => p.userId === uid)
-      if (peer && el.srcObject !== peer.stream) el.srcObject = peer.stream
+      if (peer && el.srcObject !== peer.stream) { el.srcObject = peer.stream; el.play().catch(() => {}) }
     })
     gridVideoRefs.current.forEach((el, uid) => {
       if (!remotePeers.some(p => p.userId === uid)) gridVideoRefs.current.delete(uid)
@@ -100,29 +118,45 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
     if (next) {
       const devices = await getSpeakerDevices()
       const external = devices.find(d => d.deviceId !== 'default' && d.deviceId !== 'communications')
-      if (external) await setSpeakerSink(remoteAudioRef.current, external.deviceId)
-      else if (devices.length > 1) await setSpeakerSink(remoteAudioRef.current, devices[devices.length - 1].deviceId)
+      const target = external?.deviceId ?? (devices.length > 1 ? devices[devices.length - 1].deviceId : null)
+      if (target) for (const el of audioEls.current) await setSpeakerSink(el, target)
     } else {
-      await setSpeakerSink(remoteAudioRef.current, 'default')
+      for (const el of audioEls.current) await setSpeakerSink(el, 'default')
     }
   }
 
   function startSelfDrag(e: ReactPointerEvent<HTMLDivElement>) {
     e.currentTarget.setPointerCapture(e.pointerId)
     dragRef.current = { pointerX: e.clientX, pointerY: e.clientY, offsetX: selfOffset.x, offsetY: selfOffset.y }
+    setPipDragging(true)
+  }
+
+  // how far the preview may move from its home corner (bottom right) while staying fully on screen
+  function pipBounds() {
+    const stage = stageRef.current?.getBoundingClientRect()
+    const pip = pipRef.current?.getBoundingClientRect()
+    if (!stage || !pip) return null
+    const margin = 16
+    return { minX: -(stage.width - pip.width - margin * 2), minY: -(stage.height - pip.height - margin * 2) }
   }
 
   function moveSelfDrag(e: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragRef.current
     if (!drag) return
+    const b = pipBounds()
+    const x = drag.offsetX + e.clientX - drag.pointerX
+    const y = drag.offsetY + e.clientY - drag.pointerY
     setSelfOffset({
-      x: drag.offsetX + e.clientX - drag.pointerX,
-      y: drag.offsetY + e.clientY - drag.pointerY,
+      x: b ? Math.min(0, Math.max(b.minX, x)) : x,
+      y: b ? Math.min(0, Math.max(b.minY, y)) : y,
     })
   }
 
   function endSelfDrag() {
     dragRef.current = null
+    setPipDragging(false)
+    const b = pipBounds()
+    if (b) setSelfOffset(o => ({ x: o.x < b.minX / 2 ? b.minX : 0, y: o.y < b.minY / 2 ? b.minY : 0 }))
   }
 
   const statusDot = (participant: CallParticipant) => participant.state === 'answered'
@@ -138,7 +172,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
         ? 'Declined'
         : 'No answer'
 
-  const showRemoteVideo = mode === 'video' && !!remoteStream
+  const showRemoteVideo = mode === 'video' && !!primaryStream
   const showSelfView = mode === 'video' && !!localStream
   const gridPeers = remotePeers.filter(p => p.connectionState !== 'failed')
   const isMesh = isGroup && gridPeers.length > 0
@@ -167,7 +201,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
         <p className={cn('text-sm tabular-nums', reconnecting ? 'text-warning-300' : 'text-white/60')}>{statusLabel}</p>
       </div>
 
-      <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+      <div ref={stageRef} className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden">
         {isMesh && mode === 'video' ? (
           <div className={cn(
             'w-full h-full p-3 grid gap-2',
@@ -212,9 +246,15 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
           </div>
         ) : (<>
         {showRemoteVideo && (
-          <video ref={featuredVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+          <video ref={featuredVideoRef} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-cover md:object-contain" />
         )}
-        {mode === 'voice' && <audio ref={remoteAudioRef} autoPlay />}
+        {mode === 'voice' && remotePeers.filter(p => p.stream).map(p => (
+          <RemoteAudio
+            key={p.userId}
+            stream={p.stream!}
+            register={(el) => { if (el) audioEls.current.add(el); else audioEls.current.clear() }}
+          />
+        ))}
 
         {!showRemoteVideo && (
           avatarProfile ? (
@@ -228,12 +268,13 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
 
         {showSelfView && (
           <div
+            ref={pipRef}
             onPointerDown={startSelfDrag}
             onPointerMove={moveSelfDrag}
             onPointerUp={endSelfDrag}
             onPointerCancel={endSelfDrag}
-            style={{ transform: `translate(${selfOffset.x}px, ${selfOffset.y}px)` }}
-            className="absolute bottom-4 right-4 w-28 sm:w-40 aspect-video rounded-xl overflow-hidden bg-gray-800 border border-white/20 touch-none cursor-grab active:cursor-grabbing select-none"
+            style={{ transform: `translate(${selfOffset.x}px, ${selfOffset.y}px)`, transition: pipDragging ? 'none' : 'transform .22s ease' }}
+            className="absolute bottom-4 right-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-2xl border border-white/20 bg-gray-800 shadow-xl shadow-black/40 touch-none cursor-grab active:cursor-grabbing select-none sm:aspect-video sm:w-44"
             aria-label="Your camera preview. Drag to move."
           >
             {cameraOff || screenSharing ? (
@@ -242,7 +283,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
                 {screenSharing ? 'Sharing screen' : 'Camera off'}
               </div>
             ) : (
-              <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover pointer-events-none" />
+              <video ref={localVideoRef} autoPlay muted playsInline className={cn('pointer-events-none h-full w-full object-cover', !screenSharing && '-scale-x-100')} />
             )}
           </div>
         )}
@@ -328,7 +369,7 @@ export default function CallScreen({ mode, state, reconnecting, screenSharing, d
                 </button>
               )}
 
-              {mode === 'video' && (
+              {mode === 'video' && typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia && (
                 <button
                   onClick={onToggleScreenShare}
                   disabled={!localStream}

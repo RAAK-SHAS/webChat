@@ -43,6 +43,7 @@ export interface ActiveCall {
   remoteStream: MediaStream | null
   reconnecting: boolean
   screenSharing: boolean
+  isGroup: boolean
 }
 
 interface PeerEntry {
@@ -52,11 +53,28 @@ interface PeerEntry {
   polite: boolean
   makingOffer: boolean
   ignoreOffer: boolean
+  // connection details that arrive before the remote description is set wait here
+  pendingIce: RTCIceCandidateInit[]
+  // signals for one peer are handled strictly one after another
+  queue: Promise<void>
+  restarted: boolean
+}
+
+interface CallSignal {
+  id: string
+  call_id: string
+  sender_id: string
+  recipient_id?: string
+  kind: string
+  payload: RTCSessionDescriptionInit | RTCIceCandidateInit
 }
 
 interface CallSession {
   callId: string | null
   direction: 'outgoing' | 'incoming'
+  callerId: string | null
+  // offers/answers/candidates that arrived before we had a connection object for that person
+  early: Map<string, CallSignal[]>
   mode: CallMode
   localStream: MediaStream | null
   screenSender: RTCRtpSender | null
@@ -95,6 +113,8 @@ export function useCalls(userId: string | undefined) {
   const conversationIdRef = useRef<string | null>(null)
   const callIdRef = useRef<string | null>(null)
   const profilesRef = useRef<Map<string, Profile>>(new Map())
+  const callRef = useRef<ActiveCall | null>(null)
+  callRef.current = call
 
   const isCurrent = (session: CallSession) => sessionRef.current === session
 
@@ -115,9 +135,11 @@ export function useCalls(userId: string | undefined) {
     const anyConnected = peers.some(p => p.connectionState === 'connected')
     const anyConnecting = peers.some(p => p.connectionState === 'connecting' || p.connectionState === 'new')
     if (sessionRef.current === session) {
+      // the call screen plays this one (it used to stay null, so nothing was ever heard or seen)
+      updateCall({ remoteStream: peers.find(p => p.stream)?.stream ?? null })
       if (anyConnected) {
         if (session.activeStartTime === null) session.activeStartTime = Date.now()
-        updateCall({ state: 'active', reconnecting: !anyConnected || peers.some(p => p.connectionState === 'disconnected') })
+        updateCall({ state: 'active', error: null, reconnecting: peers.some(p => p.connectionState === 'disconnected') })
       } else if (anyConnecting && callIdRef.current) {
         updateCall({ state: 'connecting' })
       }
@@ -142,8 +164,8 @@ export function useCalls(userId: string | undefined) {
     const callId = session?.callId ?? null
     const convId = conversationIdRef.current
     const mode = session?.mode ?? 'voice'
-    const peer = call?.peer ?? null
-    const label = call?.label ?? null
+    const peer = callRef.current?.peer ?? null
+    const label = callRef.current?.label ?? null
 
     const durationSeconds = session?.activeStartTime
       ? Math.max(0, Math.round((Date.now() - session.activeStartTime) / 1000))
@@ -159,7 +181,7 @@ export function useCalls(userId: string | undefined) {
     } else if (status === 'missed' || status === 'rejected') {
       setSummary({ mode, outcome: status, durationSeconds: 0, peer, conversationId: convId, label })
     }
-  }, [teardown, call?.peer, call?.label])
+  }, [teardown])
 
   const setParticipantState = useCallback(async (state: CallParticipant['state']) => {
     const callId = callIdRef.current
@@ -170,9 +192,51 @@ export function useCalls(userId: string | undefined) {
     if (error) console.error('Error updating participant state:', error)
   }, [userId])
 
+  const processSignal = useCallback(async (session: CallSession, entry: PeerEntry, signal: CallSignal) => {
+    if (!isCurrent(session) || !session.callId) return
+    const pc = entry.pc
+    try {
+      if (signal.kind === 'ice') {
+        const candidate = signal.payload as RTCIceCandidateInit
+        // a candidate that beats the offer must wait, otherwise the browser throws it away
+        if (!pc.remoteDescription) { entry.pendingIce.push(candidate); return }
+        await pc.addIceCandidate(candidate).catch(e => { if (!entry.ignoreOffer) console.error('Error adding ICE candidate:', e) })
+        return
+      }
+
+      const description = signal.payload as RTCSessionDescriptionInit
+      const offerCollision = description.type === 'offer' && (entry.makingOffer || pc.signalingState !== 'stable')
+      entry.ignoreOffer = !entry.polite && offerCollision
+      if (entry.ignoreOffer) return
+
+      await pc.setRemoteDescription(description)
+      for (const candidate of entry.pendingIce.splice(0)) {
+        await pc.addIceCandidate(candidate).catch(() => {})
+      }
+      if (description.type === 'offer') {
+        await pc.setLocalDescription(await pc.createAnswer())
+        if (!isCurrent(session) || !session.callId) return
+        const { error } = await supabase.from('call_signals').insert({
+          call_id: session.callId,
+          sender_id: userId!,
+          recipient_id: signal.sender_id,
+          kind: 'answer',
+          payload: pc.localDescription!.toJSON(),
+        })
+        if (error) console.error('Error sending answer:', error)
+      }
+    } catch (e) {
+      console.error('Error handling signal:', e)
+    }
+  }, [userId])
+
+  const enqueueSignal = useCallback((session: CallSession, entry: PeerEntry, signal: CallSignal) => {
+    entry.queue = entry.queue.then(() => processSignal(session, entry, signal)).catch(() => {})
+  }, [processSignal])
+
   const createPeer = useCallback((session: CallSession, peerUserId: string, polite: boolean): PeerEntry => {
     const pc = createPeerConnection()
-    const entry: PeerEntry = { userId: peerUserId, pc, stream: null, polite, makingOffer: false, ignoreOffer: false }
+    const entry: PeerEntry = { userId: peerUserId, pc, stream: null, polite, makingOffer: false, ignoreOffer: false, pendingIce: [], queue: Promise.resolve(), restarted: false }
     session.peers.set(peerUserId, entry)
 
     session.localStream?.getTracks().forEach(track => pc.addTrack(track, session.localStream!))
@@ -184,7 +248,17 @@ export function useCalls(userId: string | undefined) {
     pc.onconnectionstatechange = () => {
       if (!isCurrent(session)) return
       if (pc.connectionState === 'failed') {
-        updateCall({ state: 'failed', error: 'A connection could not be established. Check your network and try again.' })
+        const giveUp = () => updateCall({ state: 'failed', error: 'A connection could not be established. Check your network and try again.' })
+        if (!entry.polite && !entry.restarted) {
+          // the caller side gets one automatic retry with fresh network routes
+          entry.restarted = true
+          try { pc.restartIce() } catch { giveUp() }
+        } else if (entry.polite) {
+          // the other side may be retrying: give it a few seconds before showing an error
+          setTimeout(() => { if (isCurrent(session) && pc.connectionState === 'failed') giveUp() }, 8000)
+        } else {
+          giveUp()
+        }
       }
       syncRemotePeers(session)
     }
@@ -199,6 +273,9 @@ export function useCalls(userId: string | undefined) {
       }).then(({ error }) => { if (error) console.error('Error sending ICE:', error) })
     }
     pc.onnegotiationneeded = async () => {
+      // The person who called is the one who makes the first offer. If we answered the call, wait for their
+      // offer instead of sending our own at the same moment (two offers at once confuses the connection).
+      if (session.direction === 'incoming' && peerUserId === session.callerId && !pc.remoteDescription) return
       try {
         entry.makingOffer = true
         await pc.setLocalDescription()
@@ -218,8 +295,15 @@ export function useCalls(userId: string | undefined) {
       }
     }
 
+    // replay anything that arrived before this connection object existed
+    const early = session.early.get(peerUserId)
+    if (early) {
+      session.early.delete(peerUserId)
+      early.forEach(sig => enqueueSignal(session, entry, sig))
+    }
+
     return entry
-  }, [userId, syncRemotePeers, updateCall])
+  }, [userId, syncRemotePeers, updateCall, enqueueSignal])
 
   const loadParticipants = useCallback(async (callId: string) => {
     const { data } = await supabase
@@ -260,64 +344,33 @@ export function useCalls(userId: string | undefined) {
     })
   }, [userId, createPeer, syncRemotePeers])
 
-  const handleSignal = useCallback(async (signal: { id: string; call_id: string; sender_id: string; kind: string; payload: RTCSessionDescriptionInit | RTCIceCandidateInit }) => {
+  const handleSignal = useCallback((signal: CallSignal) => {
     const session = sessionRef.current
     if (!session || session.callId !== signal.call_id) return
+    if (signal.sender_id === userId) return
     if (signal.kind !== 'offer' && signal.kind !== 'answer' && signal.kind !== 'ice') return
 
     let entry = session.peers.get(signal.sender_id)
     if (!entry) {
-      if (signal.kind !== 'offer') return
+      if (signal.kind !== 'offer') {
+        // keep it for when we have a connection object for this person
+        const list = session.early.get(signal.sender_id) ?? []
+        list.push(signal)
+        session.early.set(signal.sender_id, list)
+        return
+      }
       entry = createPeer(session, signal.sender_id, true)
     }
-
-    const pc = entry.pc
-    try {
-      if (signal.kind === 'offer' || signal.kind === 'answer') {
-        const description = signal.payload as RTCSessionDescriptionInit
-        const offerCollision = signal.kind === 'offer' && (entry.makingOffer || pc.signalingState !== 'stable')
-        entry.ignoreOffer = !entry.polite && offerCollision
-        if (entry.ignoreOffer) return
-        if (offerCollision) {
-          await pc.setRemoteDescription(description)
-          await pc.setLocalDescription(await pc.createAnswer())
-          const { error } = await supabase.from('call_signals').insert({
-            call_id: session.callId!,
-            sender_id: userId!,
-            recipient_id: signal.sender_id,
-            kind: 'answer',
-            payload: pc.localDescription!.toJSON(),
-          })
-          if (error) console.error('Error sending answer:', error)
-        } else {
-          await pc.setRemoteDescription(description)
-          if (description.type === 'offer') {
-            await pc.setLocalDescription(await pc.createAnswer())
-            const { error } = await supabase.from('call_signals').insert({
-              call_id: session.callId!,
-              sender_id: userId!,
-              recipient_id: signal.sender_id,
-              kind: 'answer',
-              payload: pc.localDescription!.toJSON(),
-            })
-            if (error) console.error('Error sending answer:', error)
-          }
-        }
-      } else if (signal.kind === 'ice') {
-        await pc.addIceCandidate(signal.payload as RTCIceCandidateInit)
-      }
-    } catch (e) {
-      console.error('Error handling signal:', e)
-    }
-  }, [createPeer, userId])
+    enqueueSignal(session, entry, signal)
+  }, [createPeer, enqueueSignal, userId])
 
   const startCall = useCallback(async (conversationId: string, peer: Profile | null, mode: CallMode, label: string) => {
     if (!userId || sessionRef.current) return
-    const session: CallSession = { callId: null, direction: 'outgoing', mode, localStream: null, screenSender: null, ringTimer: null, activeStartTime: null, peers: new Map() }
+    const session: CallSession = { callId: null, direction: 'outgoing', callerId: userId ?? null, early: new Map(), mode, localStream: null, screenSender: null, ringTimer: null, activeStartTime: null, peers: new Map() }
     sessionRef.current = session
     conversationIdRef.current = conversationId
     setSummary(null)
-    setCall({ mode, state: 'connecting', peer, label, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
+    setCall({ mode, state: 'connecting', peer, label, error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false, isGroup: peer === null })
 
     try {
       const localStream = await acquireMedia(mode)
@@ -360,6 +413,8 @@ export function useCalls(userId: string | undefined) {
     const session: CallSession = {
       callId: record.id,
       direction: 'incoming',
+      callerId: record.caller_id,
+      early: new Map(),
       mode: record.mode,
       localStream: null,
       screenSender: null,
@@ -373,7 +428,7 @@ export function useCalls(userId: string | undefined) {
     session.ringTimer = setTimeout(() => { void finishCall('missed') }, RING_TIMEOUT_MS)
     setSummary(null)
     void setParticipantState('ringing')
-    setCall({ mode: record.mode, state: 'incoming', peer: null, label: '', error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false })
+    setCall({ mode: record.mode, state: 'incoming', peer: null, label: '', error: null, localStream: null, remoteStream: null, reconnecting: false, screenSharing: false, isGroup: record.callee_id === null })
 
     void supabase
       .from('profiles')
@@ -486,6 +541,11 @@ export function useCalls(userId: string | undefined) {
     }
   }, [call?.screenSharing, updateCall])
 
+  // Handlers change identity often; keep the latest ones in a ref so the realtime channel is subscribed once
+  // per user. (Re-subscribing in the middle of a call could drop the very signals that set it up.)
+  const handlers = useRef({ handleIncomingCall, handleCallUpdate, handleSignal, loadParticipants })
+  handlers.current = { handleIncomingCall, handleCallUpdate, handleSignal, loadParticipants }
+
   useEffect(() => {
     if (!userId) return
     const channel = supabase
@@ -496,26 +556,25 @@ export function useCalls(userId: string | undefined) {
           const record = payload.new as CallRecord
           if (record.caller_id === userId) return
           if (record.callee_id && record.callee_id !== userId) return
-          handleIncomingCall(record)
+          handlers.current.handleIncomingCall(record)
         }
       )
       .on('postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'calls' },
-        (payload) => handleCallUpdate(payload.new as CallRecord)
+        (payload) => handlers.current.handleCallUpdate(payload.new as CallRecord)
       )
       .on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'call_signals' },
-        (payload) => { void handleSignal(payload.new as Parameters<typeof handleSignal>[0]) }
+        (payload) => handlers.current.handleSignal(payload.new as CallSignal)
       )
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'call_participants' },
-        () => { if (callIdRef.current) void loadParticipants(callIdRef.current) }
+        () => { if (callIdRef.current) void handlers.current.loadParticipants(callIdRef.current) }
       )
       .subscribe()
 
-    if (callIdRef.current) void loadParticipants(callIdRef.current)
     return () => { void supabase.removeChannel(channel) }
-  }, [userId, handleIncomingCall, handleCallUpdate, handleSignal, loadParticipants])
+  }, [userId])
 
   return { call, summary, participants, remotePeers, startCall, acceptCall, rejectCall, endCall, flipCamera, toggleScreenShare, dismissSummary }
 }

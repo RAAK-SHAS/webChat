@@ -52,7 +52,6 @@ export default function ChatWindow({
   currentUserId,
   onSendMessage,
   onEditMessage,
-  onDeleteMessage,
   onToggleReaction,
   onBack,
   loading,
@@ -534,7 +533,6 @@ export default function ChatWindow({
                     deliveryStatus={getDeliveryStatus(msg)}
                     onReply={() => handleReply(msg)}
                     onEdit={() => handleEdit(msg)}
-                    onDelete={() => onDeleteMessage(msg.id)}
                     onToggleReaction={(emoji) => onToggleReaction(msg.id, emoji)}
                     onImageClick={(url) => setViewerImage(url)}
                     highlight={matchedIds?.has(msg.id) ? search.trim() : undefined}
