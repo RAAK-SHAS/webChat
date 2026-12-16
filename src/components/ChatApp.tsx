@@ -589,7 +589,7 @@ export default function ChatApp(_props: Props) {
           remotePeers={remotePeers}
           error={call.error}
           participants={participants}
-          isGroup={selectedConv?.type === 'group'}
+          isGroup={call.isGroup}
           onEnd={endCall}
           onFlipCamera={flipCamera}
           onToggleScreenShare={toggleScreenShare}

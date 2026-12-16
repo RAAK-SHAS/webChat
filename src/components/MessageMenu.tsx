@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Reply, Copy, Pencil, Trash2, Plus } from 'lucide-react'
+import { Reply, Copy, Pencil, Plus } from 'lucide-react'
 import EmojiPicker from './EmojiPicker'
 import { cn } from '../lib/utils'
 
@@ -15,19 +15,17 @@ interface Props {
   isOwn: boolean
   canCopy: boolean
   canEdit: boolean
-  canDelete: boolean
   myReactions: Set<string>
   onClose: () => void
   onReact: (emoji: string) => void
   onReply: () => void
   onCopy: () => void
   onEdit: () => void
-  onDelete: () => void
 }
 
 export default function MessageMenu({
-  anchor, sheet, isOwn, canCopy, canEdit, canDelete, myReactions,
-  onClose, onReact, onReply, onCopy, onEdit, onDelete,
+  anchor, sheet, isOwn, canCopy, canEdit, myReactions,
+  onClose, onReact, onReply, onCopy, onEdit,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null)
   const [showAllEmoji, setShowAllEmoji] = useState(false)
@@ -130,11 +128,6 @@ export default function MessageMenu({
             {canEdit && (
               <button type="button" role="menuitem" onClick={() => { onEdit(); onClose() }} className={cn(rowClass, 'text-gray-100')}>
                 <Pencil className="h-5 w-5 text-gray-400" /> Edit
-              </button>
-            )}
-            {canDelete && (
-              <button type="button" role="menuitem" onClick={() => { onDelete(); onClose() }} className={cn(rowClass, 'text-error-400 hover:bg-error-500/10')}>
-                <Trash2 className="h-5 w-5" /> Delete
               </button>
             )}
           </div>

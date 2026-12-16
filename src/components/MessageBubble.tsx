@@ -49,7 +49,6 @@ interface Props {
   deliveryStatus?: DeliveryStatus
   onReply: () => void
   onEdit: () => void
-  onDelete: () => void
   onToggleReaction: (emoji: string) => void
   onImageClick: (url: string) => void
   onJumpToReply?: () => void
@@ -84,7 +83,6 @@ export default function MessageBubble({
   deliveryStatus,
   onReply,
   onEdit,
-  onDelete,
   onToggleReaction,
   onImageClick,
   onJumpToReply,
@@ -364,14 +362,12 @@ export default function MessageBubble({
           isOwn={isOwn}
           canCopy={!!message.content && message.type === 'text'}
           canEdit={isOwn && message.type === 'text'}
-          canDelete={isOwn}
           myReactions={myReactions}
           onClose={() => setMenu(null)}
           onReact={onToggleReaction}
           onReply={onReply}
           onCopy={handleCopy}
           onEdit={onEdit}
-          onDelete={onDelete}
         />
       )}
     </div>
